@@ -52,6 +52,11 @@ SERVICE("acc:u0", acc_u0) {
     case 100: case 140: break;  // InitializeApplicationInfo
     case 101: ipc_return_object(resp, service_new("IManagerForApplication", manager, NULL)); break;
     case 150: OUT(uint8_t, 0) = 0; resp_size(resp, 1); break;  // IsUserAccountSwitchLocked
+    // SDK 14's start: the users whose open context the system kept for the game (the one picked as it was launched),
+    // then that context
+    case 130: ipc_return_object(resp, service_new("IManagerForApplication", manager, NULL)); break;  // LoadOpenContext
+    case 131: write_uid_list(req); break;  // ListOpenContextStoredUsers
+    case 160: break;                       // InitializeApplicationInfoV2
     default: LOG("[acc] acc:u0 cmd %u (ok)\n", req->cmd); resp_size(resp, 0x10);
     }
 }

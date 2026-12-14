@@ -1,47 +1,47 @@
-# OrigamiRecomp on Linux (x86-64, aarch64)
+# StarshipRecomp on Linux (x86-64, aarch64)
 
 Status: **x86-64 runs, the Steam Deck included.** The x86-64 AppImage (`make appimage`) is played on a Steam Deck
 (SteamOS, RADV) and its start screen and setup are tested in WSL2 (Ubuntu 24.04, Mesa's llvmpipe). Desktop Linux with
 other GPUs (desktop AMD, Intel ANV, NVIDIA) has had less testing: reports are welcome. aarch64 isn't built for
-OrigamiRecomp yet.
+StarshipRecomp yet.
 
 ## Steam Deck
 The Steam Deck runs the x86-64 AppImage (current SteamOS has a newer glibc than the 2.35 it needs, RADV, and an AVX2
 CPU). Set it up once in Desktop Mode; play it from Game Mode afterwards:
 
-1. In Desktop Mode, copy `OrigamiRecomp-<version>-linux-x86_64.AppImage` somewhere in your home folder (e.g.
-   `~/Games/OrigamiRecomp/`). In Dolphin: right-click it -> Properties -> Permissions -> "Is executable" (or
+1. In Desktop Mode, copy `StarshipRecomp-<version>-linux-x86_64.AppImage` somewhere in your home folder (e.g.
+   `~/Games/StarshipRecomp/`). In Dolphin: right-click it -> Properties -> Permissions -> "Is executable" (or
    `chmod +x` in Konsole).
 2. Copy your own game files (the folder holding `exefs` and `romfs`) onto the Deck or its SD card.
 3. Start the AppImage. On the start screen pick that folder under Game files folder, then **Set up game files**. It
-   copies the game files to `~/.local/share/origamirecomp` (about 8 GB on the internal drive) and recompiles the
+   copies the game files to `~/.local/share/starshiprecomp` (about 8 GB on the internal drive) and recompiles the
    game for the Deck; that takes several minutes. Your copied game files can be deleted afterwards.
 4. Add it to Steam: Steam (desktop) -> Games -> Add a Non-Steam Game to My Library -> Browse, set the file type to
    "All Files", pick the AppImage. It then shows up in Game Mode.
 5. In Game Mode the Deck's controls arrive as Steam's Xbox controller: A confirms in menus, and in play the bottom
-   button (A) jumps, as on a Switch. The OrigamiRecomp menu opens with L3+R3 (press both sticks).
+   button (A) jumps, as on a Switch. The StarshipRecomp menu opens with L3+R3 (press both sticks).
 6. Motion controls (the 1,000-Fold Arms moved by tilting) use the Deck's own gyro, Steam Input or not: Steam's Xbox
-   controller has none, so OrigamiRecomp reads the Deck's controller directly for its motion only (read-only: Steam
+   controller has none, so StarshipRecomp reads the Deck's controller directly for its motion only (read-only: Steam
    Input and your layout stay in charge of the buttons and sticks). They're on by default, as on the Switch; to move
    the arms with the stick instead, turn Motion controls off in the Motion tab (Settings on the start screen, or the
-   OrigamiRecomp menu in game, which says "the Steam Deck's own gyro" when it's in use). A controller with a gyro of
+   StarshipRecomp menu in game, which says "the Steam Deck's own gyro" when it's in use). A controller with a gyro of
    its own (DualSense, Switch Pro, Steam Controller...) takes over while it's the one in use, through Steam Input too
    (its own gyro is read the same way).
 
-To keep those 8 GB on the SD card instead, move `~/.local/share/origamirecomp` there before the setup and leave a
-link in its place (`ln -s /run/media/deck/<card name>/origamirecomp ~/.local/share/origamirecomp`). The folder picker is a
+To keep those 8 GB on the SD card instead, move `~/.local/share/starshiprecomp` there before the setup and leave a
+link in its place (`ln -s /run/media/deck/<card name>/starshiprecomp ~/.local/share/starshiprecomp`). The folder picker is a
 desktop file dialog, which is why the setup is done in Desktop Mode (in Game Mode, type the folder's path in **Or type
-its path** with the on-screen keyboard instead). Each start writes a log in `~/.local/share/origamirecomp/user/logs`,
+its path** with the on-screen keyboard instead). Each start writes a log in `~/.local/share/starshiprecomp/user/logs`,
 named by its date and time (the newest 10 are kept): attach the one from the session with the problem to bug reports.
 
 ### Performance on the Deck
-On its first start on a Deck (no `origamirecomp.ini` yet) OrigamiRecomp picks its **steady 30 fps** preset: 30 fps at
+On its first start on a Deck (no `starshiprecomp.ini` yet) StarshipRecomp picks its **steady 30 fps** preset: 30 fps at
 full game speed, rendered at 1280 x 720, 4x texture filtering, no anti-aliasing. The Video tab has both presets
 under "Steam Deck": **Preset: steady 30 fps** and **Preset: 60 fps** (960 x 540 scaled up with AMD FSR 1, 2x
 filtering). Either can be changed afterwards like any option.
 
 Video -> **Show FPS** shows the frame rate and, below it, what a frame takes in milliseconds: GAME (the game's world
-update), RENDER (the game's drawing and OrigamiRecomp's translation of it to Vulkan, on the CPU) and GPU. The largest is
+update), RENDER (the game's drawing and StarshipRecomp's translation of it to Vulkan, on the CPU) and GPU. The largest is
 the limit: a lower internal resolution helps only when GPU is the largest. The log has the same figures every two
 seconds (`per frame: game ... render ... gpu ... ms` on the `[vk] t=` lines).
 
@@ -71,8 +71,8 @@ to the GPU, uploads are submitted in steps of 512 MB and unused upload buffers a
 6.1 GB of GTT. The log's `[perf]` lines show VRAM and GTT in use and where the renderer's memory goes.
 
 ## Running the AppImage
-    chmod +x OrigamiRecomp-<version>-linux-x86_64.AppImage
-    ./OrigamiRecomp-<version>-linux-x86_64.AppImage
+    chmod +x StarshipRecomp-<version>-linux-x86_64.AppImage
+    ./StarshipRecomp-<version>-linux-x86_64.AppImage
 
 Needs: a distribution with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, Arch, ...), a Vulkan 1.1 driver or newer
 (Mesa RADV / ANV / NVK / Turnip / Asahi Honeykrisp, or NVIDIA's), and on x86-64 a CPU with SSE4.2 (2008 or newer;
@@ -84,11 +84,11 @@ a backend for your desktop, such as `xdg-desktop-portal-gtk`, `-gnome` or `-kde`
 neither installed (some window managers and minimal desktops) nothing opens: the start screen says so, and the log
 has the reason (`[launcher] the file picker didn't open: ...`). Install one of them, or type the path in **Or type its
 path**, or drag the folder or `.nup` package onto the window. From a terminal,
-`./OrigamiRecomp-<version>-linux-x86_64.AppImage --prepare --game=<folder>` sets the game files up without the start
+`./StarshipRecomp-<version>-linux-x86_64.AppImage --prepare --game=<folder>` sets the game files up without the start
 screen.
 
-Everything the app writes lives in `~/.local/share/origamirecomp` (`$XDG_DATA_HOME/origamirecomp`): game files (`extracted/`),
-saves (`user/save`), settings (`user/origamirecomp.ini`), shader caches, imported fonts. Each start writes a session log
+Everything the app writes lives in `~/.local/share/starshiprecomp` (`$XDG_DATA_HOME/starshiprecomp`): game files (`extracted/`),
+saves (`user/save`), settings (`user/starshiprecomp.ini`), shader caches, imported fonts. Each start writes a session log
 in `user/logs` there, named by its date and time (the newest 10 are kept; from a terminal it prints there too).
 Started from a folder that has `extracted/` in it, that folder is used instead, logs included.
 `LARECOMP_DATA_ROOT=<dir>` uses another folder.
@@ -101,7 +101,7 @@ them the controller still works through the kernel driver. Started from Steam wi
 Steam's virtual Xbox controller (its A confirms in menus).
 
 If the AppImage won't start with a FUSE error, install your distribution's `fuse3` package (the AppImage runtime
-needs `fusermount3`), or run it as `./OrigamiRecomp-...-linux-x86_64.AppImage --appimage-extract-and-run`.
+needs `fusermount3`), or run it as `./StarshipRecomp-...-linux-x86_64.AppImage --appimage-extract-and-run`.
 
 ## Building from source
 Ubuntu / Debian packages (other distributions: the same libraries under their names; SDL3 3.2 or newer):
@@ -114,10 +114,10 @@ Then from the repo root:
     python3 -m venv tools/venv && tools/venv/bin/pip install lz4 capstone unicorn
     make -j         # the start screen only (no game code yet): set up the game files there, or put extracted/ here
     make gen        # once: recompile the game from your own game files
-    make -j         # -> build/origamirecomp and the game code library build/origamigame.so
+    make -j         # -> build/starshiprecomp and the game code library build/starshipgame.so
 
-Run `./build/origamirecomp` from the repo root: with `extracted/` in the starting folder it uses that folder for
-everything (dev mode) instead of `~/.local/share/origamirecomp`.
+Run `./build/starshiprecomp` from the repo root: with `extracted/` in the starting folder it uses that folder for
+everything (dev mode) instead of `~/.local/share/starshiprecomp`.
 
 `ARCH` picks the target, separately from the OS: the generated code differs per arch (aarch64 runs the guest's
 FP/SIMD as inline asm, like Apple Silicon; x86-64 lowers it to C with `-march=x86-64-v3`, like Windows). `make gen`
@@ -128,7 +128,7 @@ keeps its own `generated-aarch64/` and `build/aarch64/`. Distributions that name
 ## AppImages
 Needs podman, and for aarch64 QEMU user emulation with binfmt (`sudo apt install podman qemu-user qemu-user-binfmt`).
 
-    make appimage                # this machine's arch -> build/dist/OrigamiRecomp-<version>-linux-<arch>.AppImage
+    make appimage                # this machine's arch -> build/dist/StarshipRecomp-<version>-linux-<arch>.AppImage
     make appimage ARCH=aarch64   # cross-compiled from x86-64 (natively on an arm64 machine, below)
     make appimages               # both
 
@@ -141,11 +141,11 @@ SDL3, an LGPL-only FFmpeg (only the movie codecs, as on Windows / macOS), and sh
 (`tools/linux/build_deps.sh`), then the game against them (`tools/linux/package.sh`). aarch64 is cross-compiled in
 the amd64 container against the arm64 image's root filesystem (`build/linux/aarch64/sysroot`). The game code generator
 helper (`tools/linux/gen_helper.sh`, PyInstaller) is frozen in a container of its own arch (on arm64 under QEMU). No
-game code goes in: the start screen's setup generates and compiles it on the player's machine (`origamigen`, `zig cc`).
+game code goes in: the start screen's setup generates and compiles it on the player's machine (`starshipgen`, `zig cc`).
 From Windows, the same works inside WSL2 (Ubuntu with `podman` installed; build from a copy of the checkout on the
 WSL file system, not under `/mnt`).
 
-The AppImage holds `origamirecomp`, `origamigen/`, `zig/`, the start screen font and the bundled libraries (SDL3,
+The AppImage holds `starshiprecomp`, `starshipgen/`, `zig/`, the start screen font and the bundled libraries (SDL3,
 FFmpeg, shaderc). Not bundled: glibc, libstdc++, the Vulkan loader and the GPU drivers (always the system's). No game
 files or fonts.
 
@@ -172,14 +172,14 @@ The aarch64 AppImage is experimental: built on x86-64, only its start screen has
    `deviceName`, `driverName` and `driverInfo`.
 3. **What happened**: start screen? extraction? in game? where it stopped, any visual problems (screenshots help).
    With a controller: its model, and whether it works (the log names it: `[input] gamepad: ...`).
-4. **The log**: the newest file in `~/.local/share/origamirecomp/user/logs` (from the session where it happened).
+4. **The log**: the newest file in `~/.local/share/starshiprecomp/user/logs` (from the session where it happened).
    A crash writes `*** signal ...` and a backtrace there; attach the whole file.
 5. **A crash backtrace with gdb** when the log's isn't enough:
 
-       ./OrigamiRecomp-<version>-linux-aarch64.AppImage --appimage-extract    # -> squashfs-root/
-       cd ~/.local/share/origamirecomp
+       ./StarshipRecomp-<version>-linux-aarch64.AppImage --appimage-extract    # -> squashfs-root/
+       cd ~/.local/share/starshiprecomp
        gdb -batch -ex 'handle SIGSEGV nostop noprint pass' -ex run -ex 'thread apply all bt 20' \
-           --args ~/squashfs-root/usr/bin/origamirecomp > gdb.txt 2>&1
+           --args ~/squashfs-root/usr/bin/starshiprecomp > gdb.txt 2>&1
 
    (Adjust the `squashfs-root` path to where you extracted it. The game itself uses SIGSEGV for memory watches, hence
    the `handle` line; a real crash still ends in the backtrace. Attach `gdb.txt`.)

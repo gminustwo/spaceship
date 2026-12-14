@@ -12,6 +12,7 @@
 // the build it needs - into its own exefs and romfs folders (runtime/ui/launcher.mm), the rest as from a copied folder.
 // A package's contents are the player's file, not trusted: every table read is bounded, and names that would leave
 // the folder they belong in ("..", "/", "\", ":") make the package unreadable.
+#include "title.h"
 #include "nup.h"
 
 #include <stdarg.h>
@@ -305,8 +306,8 @@ int nup_extract(const char *path, const uint8_t *want, size_t want_n, const char
             const uint8_t *tr = p->titles + 0x40 * found;
             uint32_t exefs = u32le(tr + 12), romfs = u32le(tr + 16), under = tr[24] == KIND_UPDATE ? base_romfs : NONE;
             if (romfs == NONE) romfs = under, under = NONE;  // (an update of the exefs alone)
-            if (child_named(p, romfs, "mobj", true) == NONE && (under == NONE || child_named(p, under, "mobj", true) == NONE))
-                fail(p, NUP_NO_GAME, "the package's romfs has no mobj folder: not this game's data");
+            if (child_named(p, romfs, title_now()->marker, true) == NONE && (under == NONE || child_named(p, under, title_now()->marker, true) == NONE))
+                fail(p, NUP_NO_GAME, "the package's romfs isn't this game's data");
             if (!p->err && !tree_bytes(p, exefs, NONE, 0, &p->total) && !tree_bytes(p, romfs, NONE, 0, &p->total) &&
                 (under == NONE || !tree_bytes(p, under, romfs, 0, &p->total)) &&
                 !extract_tree(p, exefs, NONE, exefs_dir, 0) &&

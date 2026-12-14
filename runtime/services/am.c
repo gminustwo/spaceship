@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../title.h"
 #include "../hle.h"
 #include "../ipc.h"
 #include "../settings.h"
@@ -180,7 +181,7 @@ static void application_functions(Service *s, IpcReq *req, IpcResp *resp) {
         resp_size(resp, 8);
         break;
     }
-    case 23: memcpy(resp->data, "1.0.1", 6); resp_size(resp, 0x10); break;
+    case 23: snprintf((char *)resp->data, 0x10, "%s", title_now()->version); resp_size(resp, 0x10); break;
     // GetSaveDataSize(type, user) -> size, journal size. Before each save write the game asks
     // (NFSUtility::is_valid_write_size) and writes only what fits the journal + 64 KB. Unanswered (0), a save of one
     // file (~59 KB) went through but not one of two: copying a file (1 -> 2) did nothing (user, 0.0.5a), and nor would

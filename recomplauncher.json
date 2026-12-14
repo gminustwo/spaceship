@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "OrigamiRecomp",
-  "repo": "gminustwo/origamirecomp",
+  "name": "StarshipRecomp",
+  "repo": "gminustwo/starshiprecomp",
   "inputs": [
     {
       "id": "base",
@@ -13,22 +13,22 @@
     }
   ],
   "prepare": {
-    "program": ["origamirecomp.exe", "OrigamiRecomp.AppImage"],
-    "args": ["--prepare", "--game={input:base}", "--done={data}/origamirecomp.prepared"],
+    "program": ["starshiprecomp.exe", "StarshipRecomp.AppImage"],
+    "args": ["--prepare", "--game={input:base}", "--done={data}/starshiprecomp.prepared"],
     "label": "Preparing Paper Mario: The Origami King",
-    "done": ["{data}/origamirecomp.prepared"]
+    "done": ["{data}/starshiprecomp.prepared"]
   },
   "start": {
-    "program": ["origamirecomp.exe", "OrigamiRecomp.AppImage"],
-    "args": ["--play", "--done={data}/origamirecomp.prepared"]
+    "program": ["starshiprecomp.exe", "StarshipRecomp.AppImage"],
+    "args": ["--play", "--done={data}/starshiprecomp.prepared"]
   },
   "config": [
     {
       "id": "main",
       "format": "ini",
       "file": [
-        { "path": "{install}/user/origamirecomp.ini", "if": "{install}/origamirecomp.exe" },
-        { "path": "{local}/origamirecomp/user/origamirecomp.ini" }
+        { "path": "{install}/user/starshiprecomp.ini", "if": "{install}/starshiprecomp.exe" },
+        { "path": "{local}/starshiprecomp/user/starshiprecomp.ini" }
       ]
     }
   ],
@@ -91,7 +91,7 @@
       "id": "preload_shaders",
       "label": "Preload shaders",
       "group": "Video",
-      "help": "Build shaders before playing when starting from OrigamiRecomp's start screen.",
+      "help": "Build shaders before playing when starting from StarshipRecomp's start screen.",
       "choices": [
         {"label": "Off", "set": {"preload_shaders": "0"}},
         {"label": "On", "set": {"preload_shaders": "1"}}
@@ -165,9 +165,9 @@
     },
     {
       "id": "check_updates",
-      "label": "Check for OrigamiRecomp updates",
+      "label": "Check for StarshipRecomp updates",
       "group": "Updates",
-      "help": "Applies to OrigamiRecomp's own start screen; RecompLauncher manages its updates independently.",
+      "help": "Applies to StarshipRecomp's own start screen; RecompLauncher manages its updates independently.",
       "choices": [
         {"label": "Off", "set": {"check_updates": "0"}},
         {"label": "On", "set": {"check_updates": "1"}}
@@ -189,19 +189,19 @@
   "groups": [
     { "id": "Cheats", "advanced": true }
   ],
-  "saves": ["{install}/user/save", "{local}/origamirecomp/user/save"],
+  "saves": ["{install}/user/save", "{local}/starshiprecomp/user/save"],
   "folders": {
     "saves": [
-      { "path": "{install}/user/save", "if": "{install}/origamirecomp.exe" },
-      { "path": "{local}/origamirecomp/user/save" }
+      { "path": "{install}/user/save", "if": "{install}/starshiprecomp.exe" },
+      { "path": "{local}/starshiprecomp/user/save" }
     ],
     "logs": [
-      { "path": "{install}/user/logs", "if": "{install}/origamirecomp.exe" },
-      { "path": "{local}/origamirecomp/user/logs" }
+      { "path": "{install}/user/logs", "if": "{install}/starshiprecomp.exe" },
+      { "path": "{local}/starshiprecomp/user/logs" }
     ],
     "data": [
-      { "path": "{install}", "if": "{install}/origamirecomp.exe" },
-      { "path": "{local}/origamirecomp" }
+      { "path": "{install}", "if": "{install}/starshiprecomp.exe" },
+      { "path": "{local}/starshiprecomp" }
     ]
   },
   "actions": [

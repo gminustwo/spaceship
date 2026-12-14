@@ -10,7 +10,7 @@
 // LARECOMP_DISCORD_PIPE=<name>, which talks to that endpoint instead of the app's (tests, with a stand-in for it).
 //
 // What the status says (status_now): the start screen, the title screen, or in the game the place and whether a battle
-// is on (runtime/hle/presence.c). Discord takes 5 updates in 20 s: a change goes out at most every 5 s, the latest one
+// is on (runtime/hle/game.c). Discord takes 5 updates in 20 s: a change goes out at most every 5 s, the latest one
 // winning.
 #include "discord.h"
 
@@ -38,10 +38,10 @@
 #include "rt.h"
 #include "settings.h"
 
-// OrigamiRecomp's application on Discord (discord.com/developers/applications): its name, "Paper Mario Origami King",
+// StarshipRecomp's application on Discord (discord.com/developers/applications): its name
 // is what the profile says is being played, its icon the picture (it has no Rich Presence art, so none is named).
 // LARECOMP_DISCORD_APP_ID overrides it (tests).
-#define DISCORD_APP_ID "1581425635312533599"
+#define DISCORD_APP_ID ""  // (none yet: "Not available in this build.")
 
 enum { OP_HANDSHAKE = 0, OP_FRAME = 1, OP_CLOSE = 2, OP_PING = 3, OP_PONG = 4 };
 enum { ST_OFF, ST_NO_APP_ID, ST_LOOKING, ST_CONNECTED, ST_REFUSED, ST_TEST };
@@ -256,7 +256,7 @@ static void json_escape(char *out, size_t cap, const char *s) {
 
 // ------------------------------------------------------------------ the status
 extern int g_start_screen;  // (runtime/hle/game.c)
-bool game_presence(char *details, size_t dcap, char *state, size_t scap);  // (runtime/hle/presence.c)
+bool game_presence(char *details, size_t dcap, char *state, size_t scap);  // (runtime/hle/game.c)
 
 static void status_now(char *details, char *state, size_t cap) {
     state[0] = 0;
@@ -292,7 +292,7 @@ static void *discord_thread(void *arg) {
     bool sent_any = false, said_missing = false, said_refused = false;
     uint64_t next_try = 0, last_send = 0;
     int nonce = 0, errors = 0;
-    long long start_ms = (long long)time(NULL) * 1000;  // (the profile's "elapsed": since OrigamiRecomp started)
+    long long start_ms = (long long)time(NULL) * 1000;  // (the profile's "elapsed": since StarshipRecomp started)
     for (;;) {
         uint64_t now = plat_now_ns();
         if (!*id || !g_settings.discord) {
@@ -395,7 +395,7 @@ const char *discord_status_text(void) {
     switch (g_state) {
     case ST_CONNECTED: return "Shown on your Discord profile now.";
     case ST_LOOKING: return "Discord isn't running on this computer: it's shown once Discord starts.";
-    case ST_REFUSED: return "The Discord app turned OrigamiRecomp away (the log has its reason).";
+    case ST_REFUSED: return "The Discord app turned StarshipRecomp away (the log has its reason).";
     case ST_NO_APP_ID: return "Not available in this build.";
     case ST_TEST: return "Off in test runs.";
     default: return "Off.";

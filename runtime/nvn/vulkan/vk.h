@@ -154,6 +154,11 @@ void vk_compat_destroy_image_view(VkDevice dev, VkImageView v, const VkAllocatio
 #define vkCmdEndRendering(...) vk_end_rendering(__VA_ARGS__)
 #endif
 
+// The queue is used by the presenter and, for games that draw with Vulkan themselves, by the game's own threads
+// (runtime/hle/gvk.c): each use of it inside these.
+void vk_queue_lock(void);
+void vk_queue_unlock(void);
+
 // ---- submissions (exec.c)
 // Work is recorded into the current command buffer; uploads go into a separate one that runs first.
 VkCommandBuffer vk_cmd(void);         // current command buffer (outside any rendering unless exec.c began one)

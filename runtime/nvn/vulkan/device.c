@@ -50,6 +50,10 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debug_cb(VkDebugUtilsMessageSeverityFlagBi
 }
 
 // LARECOMP_VK_VALIDATION=1: Khronos validation layer (MSYS2 package vulkan-validation-layers)
+static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
+void vk_queue_lock(void) { pthread_mutex_lock(&g_queue_lock); }
+void vk_queue_unlock(void) { pthread_mutex_unlock(&g_queue_lock); }
+
 static void create_instance(void) {
     Uint32 n_sdl = 0;
     const char *const *sdl_ext = g_vk.gl ? NULL : SDL_Vulkan_GetInstanceExtensions(&n_sdl);
@@ -107,10 +111,10 @@ static void create_instance(void) {
     uint32_t loader = VK_API_VERSION_1_0;
     PFN_vkEnumerateInstanceVersion eiv = (PFN_vkEnumerateInstanceVersion)vkGetInstanceProcAddr(NULL, "vkEnumerateInstanceVersion");
     if (eiv) eiv(&loader);
-    if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: OrigamiRecomp needs Vulkan 1.1 or newer (update the GPU driver)\n");
+    if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: StarshipRecomp needs Vulkan 1.1 or newer (update the GPU driver)\n");
     g_vk.api = loader < VK_API_VERSION_1_3 ? VK_MAKE_API_VERSION(0, 1, VK_API_VERSION_MINOR(loader), 0) : VK_API_VERSION_1_3;
-    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "OrigamiRecomp",
-                             .pEngineName = "OrigamiRecomp", .apiVersion = g_vk.api};
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "StarshipRecomp",
+                             .pEngineName = "StarshipRecomp", .apiVersion = g_vk.api};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .flags = flags, .pApplicationInfo = &app,
                                .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext,
                                .enabledLayerCount = validate ? 1 : 0, .ppEnabledLayerNames = layers};
@@ -996,7 +1000,9 @@ void vk_frame_end(const char *shot_path) {
     VkPresentInfoKHR pi = {.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &done_sem[img],
                            .swapchainCount = 1, .pSwapchains = &g_vk.swapchain, .pImageIndices = &img};
     uint64_t t_present = SDL_GetTicksNS();
+    vk_queue_lock();
     VkResult r = vkQueuePresentKHR(g_vk.queue, &pi);
+    vk_queue_unlock();
     g_blocked_ns += SDL_GetTicksNS() - t_present;
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_swapchain();
     cur_frame.ok = false;
@@ -1040,6 +1046,7 @@ uint64_t vk_frame_counter(void) { return g_frame_counter; }
 static float g_shot_crop[4] = {0, 0, 1, 1};
 static double last_fps_time;
 static NvnTexture *g_last_presented;
+void backend_forget_presented(void) { g_last_presented = NULL; }  // (runtime/hle/gvk.c: its swapchain is going)
 static _Atomic uint32_t g_game_rect_bits[4];  // where the game's image is in the window, 0..1: x, y, width, height
 
 const float *vk_shot_crop(void) { return g_shot_crop; }
@@ -1353,7 +1360,7 @@ void ui_window_init(void) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     settings_load();
     { extern void discord_start(void); discord_start(); }  // (the Discord status: runtime/discord.c)
-    // origamirecomp.ini steam_controller_direct = 1: SDL drives a Steam Controller itself (its gyro too: Steam Input's
+    // starshiprecomp.ini steam_controller_direct = 1: SDL drives a Steam Controller itself (its gyro too: Steam Input's
     // virtual pad has none) - for Steam Input turned off for this game (runtime/hle/motion.c)
     if (g_settings.steam_controller_direct) SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
 #ifdef __APPLE__
@@ -1389,7 +1396,7 @@ void ui_window_init(void) {
         bool scripted = v ? atoi(v) != 0 : (getenv("LARECOMP_INPUT") || getenv("LARECOMP_HOST_INPUT") || getenv("LARECOMP_BIND_TEST"));
         if (scripted) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
     }
-    window = SDL_CreateWindow("OrigamiRecomp", win_w, win_h, wflags);
+    window = SDL_CreateWindow("StarshipRecomp", win_w, win_h, wflags);
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     rt_window_icon(window);
     // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows

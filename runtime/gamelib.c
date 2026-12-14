@@ -13,8 +13,11 @@
 #include "gamebuild.h"  // (gamelib_current)
 #include "paths.h"
 #include "rt.h"
+#include "title.h"
 
-static const GameLibTables *g_tables;
+// One library per game (runtime/title.h), loaded the first time that game is played and kept
+static const GameLibTables *g_loaded[TITLE_COUNT];
+#define g_tables g_loaded[title_index()]
 static char g_error[256];
 
 // The library's id file (<library>.id, written next to it by the build): its GAMELIB_ID, read without loading it - with
@@ -42,7 +45,9 @@ static int candidates(const char *game_dir, char out[3][1100]) {
     const char *env = getenv("LARECOMP_GAME_LIB");
     if (env && *env) snprintf(out[n++], 1100, "%s", env);
     char exe_side[1024];
-    if (rt_resource(GAMELIB_NAME, NULL, exe_side, sizeof exe_side) && exists(exe_side))
+    char name[128];  // (each game has its own: <key>/starshipgame.dll)
+    snprintf(name, sizeof name, "%s/" GAMELIB_NAME, title_now()->key);
+    if (rt_resource(name, NULL, exe_side, sizeof exe_side) && exists(exe_side))
         snprintf(out[n++], 1100, "%s", exe_side);
     if (game_dir) snprintf(out[n++], 1100, "%s/%s", game_dir, GAMELIB_NAME);
     return n;
@@ -114,11 +119,11 @@ static const GameLibTables *open_lib(const char *path) {
 }
 
 bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
-    static bool tried;
-    if (!tried) {
-        tried = true;
+    static bool tried_for[TITLE_COUNT];
+    if (!tried_for[title_index()]) {
+        tried_for[title_index()] = true;
 #ifdef __ANDROID__  // (no start screen setup on a phone yet: the library is built on a computer, docs/android.md)
-        snprintf(g_error, sizeof g_error, "the game code hasn't been copied over: build origamigame.so on a computer and "
+        snprintf(g_error, sizeof g_error, "the game code hasn't been copied over: build starshipgame.so on a computer and "
                  "put it in %s with the game files (docs/android.md, tools/android/deploy.sh)", game_dir);
 #else
         snprintf(g_error, sizeof g_error, "the game code hasn't been built: set up the game files on the start screen");

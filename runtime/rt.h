@@ -30,9 +30,9 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #define GUEST_LO     GUEST_WINDOW
 #define GUEST_HI     (HEAP_BASE + HEAP_MAX)  // (25 GB)
 #define MAIN_BASE    GUEST_WINDOW
-#define SDK_BASE     (GUEST_WINDOW + 0x6000000ull)   // (main is ~75 MB in memory: past LA's sdk at main + 0x4000000)
+#define SDK_BASE     (GUEST_WINDOW + 0x20000000ull)  // (Pikmin 2's main is 338 MB in memory, its zeroed data 325 MB)
 // The code modules, in Horizon's load (and symbol lookup) order. subsdk0 (nnMedia, the movie:: library) is not
-// loaded: movie:: is host code on FFmpeg (runtime/hle/movie.c), as in LAS Recomp; main + 0x5000000 is kept for it.
+// loaded: movie:: is host code on FFmpeg (runtime/hle/movie.c), as in LAS Recomp.
 #define GAME_NMODULES 2
 #define GAME_MODULES {{"main", MAIN_BASE}, {"sdk", SDK_BASE}}
 #define HLE_BASE     (GUEST_WINDOW + 0x80000000ull)   // fake addresses for host-implemented functions

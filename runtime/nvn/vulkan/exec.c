@@ -624,7 +624,9 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra
         vk_tex_fills_wait();
         PROF_T0();
         dl_note("submit %llu", (unsigned long long)submit_seq + 1);
+        vk_queue_lock();
         VkResult sr = vkQueueSubmit2(g_vk.queue, 1, &si, VK_NULL_HANDLE);
+        vk_queue_unlock();
         if (sr == VK_ERROR_DEVICE_LOST) vk_devlost_dump();
         if (sr == VK_ERROR_OUT_OF_DEVICE_MEMORY || sr == VK_ERROR_OUT_OF_HOST_MEMORY) {
             extern const char *log_gpu_memory(void);  // (runtime/log.c: amdgpu's VRAM and GTT in use)
@@ -1121,7 +1123,10 @@ static struct {
 
 uint32_t nvn_window_origin(void);
 uint32_t nvn_depth_mode(void);
-bool renderer_origin_lower_left(void) { return nvn_window_origin() == 0; }
+bool renderer_origin_lower_left(void) {
+    extern bool gvk_active(void);  // (a game drawing with Vulkan itself, runtime/hle/gvk.c: its rows start at the top)
+    return !gvk_active() && nvn_window_origin() == 0;
+}
 
 // (LARECOMP_VK_PROF) called once per presented frame: frames over 50 ms (LARECOMP_HITCH_MS) are logged with where their
 // time went - the render thread's draw() categories as in the stats line (the counters it resets: a frame across that

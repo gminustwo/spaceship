@@ -225,7 +225,7 @@ const char *rt_host_fn_name(uint64_t pc, uint64_t *offset) {
 }
 
 static const char *host_sym(uint64_t pc, uint64_t *offset) {
-    // (game functions first: they live in origamigame.dll, which the OS lookup can only name as a whole)
+    // (game functions first: they live in starshipgame.dll, which the OS lookup can only name as a whole)
     const char *s = rt_host_fn_name(pc, offset);
     return s ? s : plat_symbol(pc, offset);
 }
@@ -265,6 +265,8 @@ void rt_fatal_trace(void) {
 
 void rt_udf(Cpu *c, uint64_t pc) {
     (void)c;
+    extern void kernel_log_guest_stack(const Cpu *c);  // runtime/kernel.c
+    kernel_log_guest_stack(c);
     FATAL("undefined instruction / trap at %llx\n", pc);
 }
 

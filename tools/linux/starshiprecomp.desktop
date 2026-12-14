@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=OrigamiRecomp
+Name=StarshipRecomp
 Comment=Paper Mario: The Origami King, recompiled (bring your own game files)
-Exec=origamirecomp
-Icon=origamirecomp
+Exec=starshiprecomp
+Icon=starshiprecomp
 Categories=Game;
 Terminal=false

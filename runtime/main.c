@@ -17,6 +17,7 @@
 #include "hle.h"
 #include "kernel.h"
 #include "save_sync.h"
+#include "title.h"
 
 const char *g_romfs_dir;
 
@@ -220,7 +221,7 @@ int main(int argc, char **argv) {
 #else
     setvbuf(stderr, NULL, _IOLBF, 0);
 #endif
-    const char *root = "extracted";  // (in the data root)
+    const char *root = title_root(title_index());  // (in the data root)
     bool skip_launcher = getenv("LARECOMP_NO_LAUNCHER") || getenv("LARECOMP_INPUT");  // tests boot straight in
     if (options.root[0]) root = options.root;
     skip_launcher |= options.play;
@@ -242,7 +243,7 @@ int main(int argc, char **argv) {
 #else
     const char *arch = "x86-64";
 #endif
-    LOG("[version] OrigamiRecomp %s (%s, %s)\n", rt_version(), os, arch);  // (bug reports: tools/log_triage.py)
+    LOG("[version] StarshipRecomp %s (%s, %s)\n", rt_version(), os, arch);  // (bug reports: tools/log_triage.py)
 #ifdef __ANDROID__
     if (!g_guest_reserved) {  // (no re-exec here: what took the range, then out)
         FILE *m = fopen("/proc/self/maps", "r");
@@ -265,7 +266,7 @@ int main(int argc, char **argv) {
     extern void crash_handler_install(void);  // runtime/dispatch.c
     crash_handler_install();
     if (options.prepare) {
-        if (!freopen("origamirecomp-setup.log", "w", stderr)) return 1;
+        if (!freopen("starshiprecomp-setup.log", "w", stderr)) return 1;
         setvbuf(stderr, NULL, _IONBF, 0);
         int r = prime_prepare(options.game);
         if (r == 0 && !app_cli_mark_done(options.done, true, rt_version())) {

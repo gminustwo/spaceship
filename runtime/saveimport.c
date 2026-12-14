@@ -10,6 +10,7 @@
 // Paper Mario: The Origami King's save: cf.bin (its settings, 256 bytes) and a dataNN.bin per save file (data00.bin,
 // about 133 KB: the first) - a folder the player picks is checked by those names (an Eden save, 2026-12-01). The game reads them
 // from the save mount's root, user/save/save_0 (runtime/services/fs.c), as the emulators keep them.
+#include "title.h"
 #include "saveimport.h"
 
 #include <ctype.h>
@@ -26,8 +27,13 @@
 #include "paths.h"
 #include "platform.h"  // (Windows: a POSIX mkdir)
 
-#define TITLE_ID 0x0100A3900C3E2000ull
-#define TITLE_HEX "0100A3900C3E2000"
+#define TITLE_ID (title_now()->title_id)
+static const char *title_hex(void) {
+    static char id[20];
+    snprintf(id, sizeof id, "%016llX", (unsigned long long)TITLE_ID);
+    return id;
+}
+#define TITLE_HEX title_hex()
 #define BACKUP_PREFIX "save_0.before-import-"
 
 static const char *save_root(void) {  // (as services/fs.c: test runs use a scratch folder)
@@ -54,7 +60,7 @@ static bool is_dir(const char *p) {
 static bool skipped(const char *name) {  // (not the game's files)
     size_t l = strlen(name);
     return !strcmp(name, ".") || !strcmp(name, "..") || !strcmp(name, ".yuzu_save_size") ||
-           (l > 8 && !strcmp(name + l - 8, ".pending"));  // (OrigamiRecomp's: a save in progress, never committed)
+           (l > 8 && !strcmp(name + l - 8, ".pending"));  // (StarshipRecomp's: a save in progress, never committed)
 }
 
 typedef struct { int files; unsigned long long bytes; long long mtime; } Stats;
