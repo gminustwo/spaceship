@@ -573,16 +573,17 @@ static void tab_display(void) {
             g_settings.frame_rate = fps[i];
     }
     // (runtime/nvn/vulkan/device.c present_mode; the swapchain is remade on a change)
-    if (PRIME_OPTIONS) {  // (HDR's highlights come from patching Prime's tonemapper, hdr.c hdr_patch_tonemap: TTYD's
+    {   // (runtime/hle/gvk_world.c, present_hdr.frag; runtime/nvn/vulkan/hdr.c)
                           // isn't patched yet, so HDR would show the ordinary picture)
         opt_section("HDR");
         {   // (runtime/nvn/vulkan/hdr.c; device.c makes the swapchain again on a change)
             int st = vk_hdr_status();
             char d[900];
             snprintf(d, sizeof d,
-                     "High dynamic range: the bright parts of the picture - the sun on the snow, lights, explosions, beam "
-                     "shots, lava - go past the brightness of white menus, up to your display's peak, while the rest of "
-                     "the picture looks as it always has. Needs an HDR display with HDR turned on in the system's display "
+                     "High dynamic range: the bright parts of the world - the light on a captain's antenna, fire, "
+                     "explosions, sparks, a glint of sun - go past the brightness of white menus, up to your display's "
+                     "peak, while the rest of the picture looks as it always has. The games know no brighter than white: "
+                     "Pluck goes by what stands out from around it. Needs an HDR display with HDR turned on in the system's display "
                      "settings (Windows: Settings > System > Display > Use HDR).\n\n%s",
                      st == 2 ? "On: the game goes to your display as HDR." :
                      st == 1 ? "Your display takes HDR." :
@@ -605,13 +606,16 @@ static void tab_display(void) {
                 char f[40];
                 snprintf(f, sizeof f, "%%d%%%% (%d nits)", (int)lroundf(vk_hdr_ui_nits()));
                 opt_int("HUD brightness", &g_settings.hdr_hud, HDR_HUD_MIN, HDR_HUD_MAX, 5, 100, f,
-                        "How bright the HUD is next to the world, as a part of paper white: the visor's readouts, scan "
-                        "text and the helmet, and the game's menus, map and this menu with them. Lower it when the HUD "
-                        "looks too bright over a darker world (in a dark room especially), raise it to make it stand out. "
-                        "The world keeps its brightness; at 100% the HUD is as bright as paper white.");
+                        "How bright the HUD is next to the world, as a part of paper white: the counters, the captains, "
+                        "text, and the game's menus, movies and this menu with them. Lower it when the HUD looks too "
+                        "bright over a darker world (in a dark room especially), raise it to make it stand out. The world "
+                        "keeps its brightness; at 100% the HUD is as bright as paper white.");
             }
             if (!g_settings.hdr) opt_disable_next();
-            opt_int("Wide color", &g_settings.hdr_wide, 0, HDR_WIDE_MAX, 5, 0, "%d%%",
+            if (opt_button("Reset HDR to defaults", "Puts the peak brightness, paper white and HUD brightness back as they were: 1000 nits, 200 nits and 100%."))
+                g_settings.hdr_peak = 1000, g_settings.hdr_paper = 200, g_settings.hdr_hud = 100, g_settings.hdr_wide = 0;
+            if (PRIME_OPTIONS && !g_settings.hdr) opt_disable_next();
+            if (PRIME_OPTIONS) opt_int("Wide color", &g_settings.hdr_wide, 0, HDR_WIDE_MAX, 5, 0, "%d%%",
                     "Makes the world's colors richer - lava, energy, plants, water, Phazon, the sky - out into the wider "
                     "color range HDR displays have, past what an ordinary (SDR) screen can show (up to BT.2020 at 100%: "
                     "your display shows as much of it as it can). The game has no colors of its own past the ordinary "

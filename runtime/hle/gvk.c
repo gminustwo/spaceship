@@ -34,6 +34,7 @@
 #include "../title.h"
 #include "gvk_frames.h"
 #include "gvk_wide.h"
+#include "gvk_world.h"
 #include "hagi.h"
 
 static _Atomic bool g_trace;
@@ -69,6 +70,7 @@ typedef struct {
     VkImageView view[2 * MAX_SC_IMAGES];  // the game's views of them, and its framebuffers with one
     VkFramebuffer fb[2 * MAX_SC_IMAGES];
     uint32_t pic_w, pic_h;
+    World world[MAX_SC_IMAGES];       // HDR: the picture without its HUD
 } Swapchain;
 static Swapchain *g_sc;
 static bool among(const void *list, int n, uint64_t h) {
@@ -327,7 +329,7 @@ HLE_FUNC("vkCreateImageView", gvk_create_image_view) {
     VkImageViewCreateInfo ci = *ARG(const VkImageViewCreateInfo *, 1);
     ci.format = format_of(ci.format);
     VkResult r = vkCreateImageView(g_vk.dev, &ci, NULL, ARG(VkImageView *, 3));
-    if (!r) obj_made(O_VIEW, *ARG(uint64_t *, 3));
+    if (!r) obj_made(O_VIEW, *ARG(uint64_t *, 3)), world_view_made(*ARG(VkImageView *, 3), ci.image, ci.format);
     if (!r && g_sc && among(g_sc->image, MAX_SC_IMAGES, (uint64_t)ci.image)) into(g_sc->view, 2 * MAX_SC_IMAGES, *ARG(uint64_t *, 3));
     RET(r);
 }
@@ -575,7 +577,7 @@ HLE_FUNC("vkCreateFramebuffer", gvk_create_framebuffer) {
     if (screen) own.width = g_sc->w, own.height = g_sc->h;
     GLOG("framebuffer: %ux%u, %u attachments, from %llx\n", ci->width, ci->height, ci->attachmentCount, (unsigned long long)c->x[30]);
     VkResult r = vkCreateFramebuffer(g_vk.dev, ci, NULL, ARG(VkFramebuffer *, 3));
-    if (!r) obj_made(O_FRAMEBUFFER, *ARG(uint64_t *, 3));
+    if (!r) obj_made(O_FRAMEBUFFER, *ARG(uint64_t *, 3)), world_framebuffer_made(*ARG(VkFramebuffer *, 3), ci->attachmentCount, ci->pAttachments);
     if (!r && screen) into(g_sc->fb, 2 * MAX_SC_IMAGES, *ARG(uint64_t *, 3));
     RET(r);
 }
@@ -654,6 +656,12 @@ static void cb_resume(VkCommandBuffer cb) {
     fr_pass_begin(cb, &bi);
 }
 
+void gvk_copy_world(VkCommandBuffer cb) {  // (gvk_wide.c: inside a pass, whose bindings stay)
+    cb_suspend(cb);
+    world_copy(cb, rt_hagi_width(), rt_hagi_height());
+    cb_resume(cb);
+}
+
 HLE_FUNC("vkBeginCommandBuffer", gvk_begin_command_buffer) {
     TRACE("BEGIN %llx flags %u\n", (unsigned long long)c->x[0], ARG(const VkCommandBufferBeginInfo *, 1)->flags);
     CbState *s = cb_state(ARG(VkCommandBuffer, 0));
@@ -669,8 +677,10 @@ HLE_FUNC("vkCmdBeginRenderPass", gvk_cmd_begin_render_pass) {
     s->resume = pass_resume(bi->renderPass), s->fb = bi->framebuffer, s->area = bi->renderArea;
     TRACE("pass from %llx %llx: framebuffer %llx, area %d,%d %u x %u\n", (unsigned long long)c->x[30], (unsigned long long)bi->renderPass, (unsigned long long)bi->framebuffer,
           bi->renderArea.offset.x, bi->renderArea.offset.y, bi->renderArea.extent.width, bi->renderArea.extent.height);
-    if (g_sc && among(g_sc->fb, 2 * MAX_SC_IMAGES, (uint64_t)bi->framebuffer) && bi->renderArea.extent.width && bi->renderArea.extent.height)
+    if (g_sc && among(g_sc->fb, 2 * MAX_SC_IMAGES, (uint64_t)bi->framebuffer) && bi->renderArea.extent.width && bi->renderArea.extent.height) {
         g_sc->pic_w = bi->renderArea.extent.width, g_sc->pic_h = bi->renderArea.extent.height;
+        if (world_due(true, false)) world_copy(ARG(VkCommandBuffer, 0), g_sc->pic_w, g_sc->pic_h);  // (a frame without a HUD)
+    } else world_pass(bi->framebuffer);
     full_barrier(ARG(VkCommandBuffer, 0));
     fr_pass_begin(ARG(VkCommandBuffer, 0), bi);
 }
@@ -880,6 +890,7 @@ static void swapchain_free(Swapchain *s) {
     for (uint32_t i = 0; i < s->n; i++) {
         vk_views_forget(&s->back[i]);
         vk_defer_image(s->image[i], s->mem[i]);
+        world_free(&s->world[i]);
     }
     // (the struct stays: a present under way on another thread may still look at it - 8 small ones a session at most)
 }
@@ -980,6 +991,7 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
         extern void game_pace_present(int interval);  // runtime/hle/game.c
         game_pace_present(1);
         hagi_frame();
+        wide_frame();
         extern void backend_present_crop(const int crop[4]);  // device.c
         const bool own = fr_present(s->image[i], s->format, s->pic_w, s->pic_h);
         const int whole[4] = {0, 0, 0, 0}, part[4] = {0, 0, (int)s->pic_w, (int)s->pic_h};
@@ -989,6 +1001,11 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
             backend_game_frame(&s->tex[i]);
         } else {
             vk_full_barrier(vk_cmd());  // (the game's drawing, submitted before: done and visible to the presenter's)
+            s->back[i].world = NULL;
+            if (world_take() && world_wanted()) {
+                world_keep(vk_cmd(), &s->world[i], s->w, s->h, s->pic_w, s->pic_h);
+                s->back[i].world = &s->world[i].back;
+            }
             uint64_t seq = vk_pending_seq();
             backend_present(&s->tex[i]);
             s->seq[i] = seq;
