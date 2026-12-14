@@ -626,6 +626,7 @@ static void rom_index(void) {
 
 // Virtual RomFS image read: original bytes, with the patched file table and appended replacement files.
 static ssize_t romfs_read(uint8_t *dst, uint64_t size, uint64_t off) {
+    kernel_waiting();  // (a read sleeps on the Switch: others get to run)
     if (!ov_n) return base_pread(dst, size, off);
     uint64_t done = 0;
     while (done < size) {
