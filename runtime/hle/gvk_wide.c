@@ -13,6 +13,7 @@
 // lands can be worked out as it's recorded.
 // The games' culling follows the shape in tools/patches.py (rt_wide_*), the HUD's side pieces in runtime/hle/wide_hud.c.
 #include "gvk_wide.h"
+#include "gvk_frames.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -31,7 +32,11 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 // A table from Vulkan handles to what's known of each (open addressing; a handle used again overwrites its entry)
 typedef struct { uint64_t key, a, b; } Ent;
 typedef struct { Ent *e; uint32_t size, used; } Map;
-static Map g_mems, g_bufs, g_pipes, g_sets;  // base | memory, offset | position's format and stride, has indices | buffer, offset
+static Map g_mems, g_bufs, g_pipes, g_sets;  // base | memory, offset | position's format and stride, has indices | g_set's index
+// Set 3, binding 0: the GameCube's matrix memory (64 rows of four floats) in four pieces of 16 rows
+typedef struct { uint64_t buf[4], off[4], image; VkDescriptorSetLayout layout; } SetInfo;  // (image: a texture set's first)
+static SetInfo *g_set;
+static uint32_t g_nset, g_cap_set;
 
 static Ent *map_at(Map *m, uint64_t key, bool make) {
     if (make && m->used * 2 >= m->size) {
@@ -78,22 +83,60 @@ void wide_pipelines(uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const Vk
     }
 }
 
-void wide_sets(uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *k) {
-    pthread_mutex_lock(&g_lock);
-    for (uint32_t i = 0; i < nw; i++) {
-        if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER || w[i].dstBinding || w[i].dstArrayElement || !w[i].descriptorCount) continue;
-        Ent *e = map_at(&g_sets, (uint64_t)w[i].dstSet, true);
-        if (e) e->a = (uint64_t)w[i].pBufferInfo[0].buffer, e->b = w[i].pBufferInfo[0].offset;
+// (under g_lock)
+static SetInfo *set_at(uint64_t set, bool make) {
+    Ent *e = map_at(&g_sets, set, make);
+    if (!e) return NULL;
+    if (!e->b) {  // (a new one)
+        if (g_nset == g_cap_set) g_cap_set = g_cap_set ? g_cap_set * 2 : 4096, g_set = realloc(g_set, g_cap_set * sizeof *g_set);
+        e->a = g_nset, e->b = 1;
+        memset(&g_set[g_nset++], 0, sizeof *g_set);
     }
-    for (uint32_t i = 0; i < nc; i++) {
-        if (k[i].srcBinding || k[i].srcArrayElement || k[i].dstBinding || k[i].dstArrayElement) continue;
-        Ent *s = map_at(&g_sets, (uint64_t)k[i].srcSet, false), from = s ? *s : (Ent){0};
-        Ent *e = map_at(&g_sets, (uint64_t)k[i].dstSet, true);
-        if (e) e->a = from.a, e->b = from.b;
+    return &g_set[e->a];
+}
+void wide_sets_made(uint32_t n, const VkDescriptorSet *sets, const VkDescriptorSetLayout *layouts) {
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < n; i++) {
+        SetInfo *s = set_at((uint64_t)sets[i], true);
+        memset(s, 0, sizeof *s);
+        s->layout = layouts[i];
     }
     pthread_mutex_unlock(&g_lock);
 }
+void wide_sets(uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *k) {
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < nw; i++) {
+        if (w[i].descriptorType == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && !w[i].dstBinding && !w[i].dstArrayElement && w[i].descriptorCount)
+            set_at((uint64_t)w[i].dstSet, true)->image = (uint64_t)w[i].pImageInfo[0].imageView;
+        if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER || w[i].dstBinding) continue;
+        SetInfo *s = set_at((uint64_t)w[i].dstSet, true);
+        for (uint32_t j = 0; j < w[i].descriptorCount && w[i].dstArrayElement + j < 4; j++)
+            s->buf[w[i].dstArrayElement + j] = (uint64_t)w[i].pBufferInfo[j].buffer, s->off[w[i].dstArrayElement + j] = w[i].pBufferInfo[j].offset;
+    }
+    for (uint32_t i = 0; i < nc; i++) {
+        if (k[i].srcBinding || k[i].dstBinding) continue;
+        const SetInfo *f = set_at((uint64_t)k[i].srcSet, false);
+        if (!f) continue;
+        const SetInfo from = *f;
+        SetInfo *s = set_at((uint64_t)k[i].dstSet, true);
+        if (!k[i].srcArrayElement && !k[i].dstArrayElement) s->image = from.image;
+        for (uint32_t j = 0; j < k[i].descriptorCount && k[i].srcArrayElement + j < 4 && k[i].dstArrayElement + j < 4; j++)
+            s->buf[k[i].dstArrayElement + j] = from.buf[k[i].srcArrayElement + j], s->off[k[i].dstArrayElement + j] = from.off[k[i].srcArrayElement + j];
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+uint64_t wide_texture(const WideCb *w) {
+    uint64_t v = 0;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < 3 && !v; i++) {
+        const SetInfo *s = w->others[i] ? set_at(w->others[i], false) : NULL;
+        if (s) v = s->image;
+    }
+    pthread_mutex_unlock(&g_lock);
+    return v;
+}
 void wide_bind_sets(WideCb *w, uint32_t first, uint32_t n, const VkDescriptorSet *sets) {
+    for (uint32_t i = 0; i < n && first + i < 3; i++) w->others[first + i] = (uint64_t)sets[i];
     if (first <= 3 && first + n > 3) w->set = (uint64_t)sets[3 - first];
 }
 
@@ -103,14 +146,36 @@ static const uint8_t *bytes(uint64_t buf, uint64_t off) {
     return m && m->a ? (const uint8_t *)(uintptr_t)(m->a + b->b + off) : NULL;
 }
 
+const uint8_t *wide_bytes(uint64_t buf, uint64_t off) {
+    pthread_mutex_lock(&g_lock);
+    const uint8_t *p = bytes(buf, off);
+    pthread_mutex_unlock(&g_lock);
+    return p;
+}
+bool wide_pipe(uint64_t pipe, uint32_t *format, uint32_t *stride, bool *models) {
+    pthread_mutex_lock(&g_lock);
+    const Ent *p = map_at(&g_pipes, pipe, false);
+    if (p) *format = (uint32_t)(p->a >> 32), *stride = (uint32_t)p->a, *models = p->b != 0;
+    pthread_mutex_unlock(&g_lock);
+    return p != NULL;
+}
+bool wide_set(uint64_t set, uint64_t buf[4], uint64_t off[4], VkDescriptorSetLayout *layout) {
+    pthread_mutex_lock(&g_lock);
+    const SetInfo *s = set_at(set, false);
+    if (s) memcpy(buf, s->buf, sizeof s->buf), memcpy(off, s->off, sizeof s->off), *layout = s->layout;
+    pthread_mutex_unlock(&g_lock);
+    return s != NULL;
+}
+
 // Where a draw lands across the picture (-1 .. 1) and down it. False: can't tell (a model, memory of the GPU's own).
 static bool bounds(const WideCb *w, bool indexed, uint32_t count, uint32_t first, int32_t voff, float out[4]) {
     if (!count || count > 4096) return false;
     pthread_mutex_lock(&g_lock);
-    const Ent *p = map_at(&g_pipes, w->pipe, false), *s = map_at(&g_sets, w->set, false);
+    const Ent *p = map_at(&g_pipes, w->pipe, false);
+    const SetInfo *s = set_at(w->set, false);
     const uint32_t format = p ? (uint32_t)(p->a >> 32) : 0, stride = p ? (uint32_t)p->a : 0;
     const bool models = p && p->b;
-    const float *mtx = s ? (const float *)bytes(s->a, s->b) : NULL;
+    const float *mtx = s ? (const float *)bytes(s->buf[0], s->off[0]) : NULL;
     const uint8_t *vtx = bytes(w->vb, w->vb_off), *idx = indexed ? bytes(w->ib, w->ib_off) : NULL;
     pthread_mutex_unlock(&g_lock);
     if (models || !mtx || !vtx || (indexed && !idx)) return false;
@@ -145,6 +210,8 @@ static bool bounds(const WideCb *w, bool indexed, uint32_t count, uint32_t first
 static bool flat(const float *p) { return fabsf(p[14]) < 0.5f; }  // (a perspective one has -1 there)
 static bool is_2d(const float *p) { return flat(p) || (fabsf(p[5] + 3.73205f) < 0.001f && p[0] > 2.7f && p[0] < 2.85f); }
 
+bool wide_is_2d(const float *p) { return is_2d(p); }
+
 bool wide_push(WideCb *w, VkPipelineLayout layout, VkShaderStageFlags stages, uint32_t at, uint32_t size, const void *data) {
     if (at != 48 || size != 64) return false;
     w->layout = layout, w->stages = stages;
@@ -157,7 +224,7 @@ bool wide_push(WideCb *w, VkPipelineLayout layout, VkShaderStageFlags stages, ui
 // that doesn't sets them back
 void wide_view(WideCb *w, VkCommandBuffer cb, const VkViewport *v) {
     w->view = *v, w->view_set_own = false;
-    vkCmdSetViewport(cb, 0, 1, v);
+    fr_viewport(cb, v);
     if (ENV("LARECOMP_WIDE_LOG") && fabsf(v->width) < 0.98f * rt_hagi_width()) {
         static VkViewport seen[32];
         static int n;
@@ -169,7 +236,7 @@ void wide_view(WideCb *w, VkCommandBuffer cb, const VkViewport *v) {
 }
 void wide_clip(WideCb *w, VkCommandBuffer cb, const VkRect2D *r) {
     w->clip = w->clip_set = *r;
-    vkCmdSetScissor(cb, 0, 1, r);
+    fr_scissor(cb, r);
 }
 // A window inside the picture (a model in a menu's frame): a viewport smaller than it both ways, and not in the corner,
 // where the games draw what becomes a texture. It goes with the frame around it: squeezed itself, not what's in it.
@@ -186,7 +253,7 @@ static void place(WideCb *w, VkCommandBuffer cb, float shape, float f, bool wind
     if (window != w->view_set_own) {
         VkViewport v = w->view;
         if (window) v.x = mid + (v.x - mid) / shape, v.width /= shape;
-        vkCmdSetViewport(cb, 0, 1, &v);
+        fr_viewport(cb, &v);
         w->view_set_own = window;
     }
     VkRect2D r = w->clip;
@@ -199,7 +266,7 @@ static void place(WideCb *w, VkCommandBuffer cb, float shape, float f, bool wind
         r.offset.x = (int32_t)x0, r.extent.width = (uint32_t)(x1 - x0);
     }
     if (!memcmp(&r, &w->clip_set, sizeof r)) return;
-    vkCmdSetScissor(cb, 0, 1, &r);
+    fr_scissor(cb, &r);
     w->clip_set = r;
 }
 
@@ -234,7 +301,7 @@ void wide_draw(WideCb *w, VkCommandBuffer cb, bool indexed, uint32_t count, uint
     float p[16];
     memcpy(p, w->proj, sizeof p);
     for (int k = 0; k < 4; k++) p[k] *= f;
-    vkCmdPushConstants(cb, w->layout, w->stages, 48, sizeof p, p);
+    fr_projection(cb, w->layout, w->stages, p);
     w->proj_state = 2, w->sent = f;
 }
 
@@ -252,5 +319,6 @@ RT_ON_RESET(wide_reset) {
     pthread_mutex_lock(&g_lock);
     Map *all[] = {&g_mems, &g_bufs, &g_pipes, &g_sets};
     for (int i = 0; i < 4; i++) free(all[i]->e), *all[i] = (Map){0};
+    free(g_set), g_set = NULL, g_nset = g_cap_set = 0;
     pthread_mutex_unlock(&g_lock);
 }

@@ -18,7 +18,7 @@ if (-not [System.IO.Path]::IsPathRooted($Log) -and $Log -notmatch '[\/]') { $Log
 Start-Process -FilePath $exe -ArgumentList "--play" `
     -WorkingDirectory $root -RedirectStandardError $Log -NoNewWindow | Out-Null
 # (the game may re-execute itself for a free guest address range: wait by its path, not by the first PID)
-function Get-TestGame { Get-Process pluck -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe } }
+function Get-TestGame { Get-Process pluck -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and -not $_.HasExited } }
 $t = 0
 while ($t -lt $Seconds) {
     Start-Sleep 2; $t += 2

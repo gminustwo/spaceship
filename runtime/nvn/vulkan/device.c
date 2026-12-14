@@ -1040,6 +1040,7 @@ void renderer_set_scale(float sx, float sy);
 uint64_t renderer_present_count(void);
 void renderer_save_texture_tex(TexBackend *b, const char *path);
 
+_Atomic bool g_vk_ready;  // the device and what draws with it are made (runtime/hle/gvk.c waits for it)
 static uint64_t frames, total_frames, g_frame_counter;
 uint64_t renderer_present_count(void) { return total_frames; }
 uint64_t vk_frame_counter(void) { return g_frame_counter; }
@@ -1066,12 +1067,20 @@ static int g_present_crop[4];
 void backend_present_crop(const int crop[4]) { memcpy(g_present_crop, crop, sizeof g_present_crop); }
 
 void backend_present(NvnTexture *t);
+void backend_present_window(NvnTexture *t);  // its picture in the window
+void backend_game_frame(NvnTexture *t);      // what goes by the game's frames: test scripts, captures
 void backend_represent(void) {
     if (g_last_presented) backend_present(g_last_presented);
     else SDL_Delay(16);
 }
 
 void backend_present(NvnTexture *t) {
+    backend_present_window(t);
+    backend_game_frame(t);
+}
+
+// (apart from the rest for runtime/hle/gvk_frames.c, which shows more pictures than the game's, from a thread of its own)
+void backend_present_window(NvnTexture *t) {
     g_last_presented = t;
     TexBackend *b = vk_tex(t, true);
     b->presented = true;
@@ -1182,8 +1191,31 @@ void backend_present(NvnTexture *t) {
     extern void vk_prof_frame(uint64_t frame, uint64_t present_ns);
     vk_prof_frame(total_frames, SDL_GetTicksNS() - t0);
     frames++;
-    total_frames++;
     g_frame_counter++;
+    extern void log_frame_presented(void);  // runtime/log.c ([perf] every 30 s)
+    log_frame_presented();
+    double now = SDL_GetTicks() / 1000.0;
+    static double fps_iv = -1, prev_present, max_gap;
+    if (fps_iv < 0) fps_iv = getenv("LARECOMP_FPS_INTERVAL") ? atof(getenv("LARECOMP_FPS_INTERVAL")) : 2.0;
+    if (prev_present > 0 && now - prev_present > max_gap) max_gap = now - prev_present;
+    prev_present = now;
+    if (now - last_fps_time >= fps_iv) {
+        extern const char *game_level_name(void);
+        uint64_t st0 = SDL_GetTicksNS();
+        if (last_fps_time > 0)
+            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0fms level %s (%s)\n", now, (unsigned long long)total_frames,
+                frames / (now - last_fps_time), max_gap * 1000.0, game_level_name(), renderer_stats());
+        static int ntime;
+        if (getenv("LARECOMP_TICK_LOG") && ntime++ < 20) LOG("[vk] (stats took %.2f ms)\n", (SDL_GetTicksNS() - st0) / 1e6);
+        max_gap = 0;
+        frames = 0;
+        last_fps_time = now;
+    }
+}
+
+void backend_game_frame(NvnTexture *t) {
+    TexBackend *b = vk_tex(t, true);
+    total_frames++;
     extern void vk_pace_frame(void);
     vk_pace_frame();  // (exec.c: the game's 30 fps mode when frames don't fit 60)
     extern void vk_readbacks_poll(void);
@@ -1199,8 +1231,6 @@ void backend_present(NvnTexture *t) {
     fnprof_frame(total_frames);
     extern void reboot_test_frame(uint64_t frame);  // runtime/main.c (LARECOMP_REBOOT_AT)
     reboot_test_frame(total_frames);
-    extern void log_frame_presented(void);  // runtime/log.c ([perf] every 30 s)
-    log_frame_presented();
     extern void vk_level_change_check(void);
     vk_level_change_check();
     static long shot_every = -1;
@@ -1264,23 +1294,6 @@ void backend_present(NvnTexture *t) {
         renderer_save_texture_tex(b, path);
         // a series (SCREENSHOT_FROM) runs on until LARECOMP_WINDOW_SHOT exits
         if (getenv("LARECOMP_EXIT_AFTER_SHOT") && !shot_from) { log_finish("a test's shot was taken"); fflush(stderr); _exit(0); }
-    }
-    double now = SDL_GetTicks() / 1000.0;
-    static double fps_iv = -1, prev_present, max_gap;
-    if (fps_iv < 0) fps_iv = getenv("LARECOMP_FPS_INTERVAL") ? atof(getenv("LARECOMP_FPS_INTERVAL")) : 2.0;
-    if (prev_present > 0 && now - prev_present > max_gap) max_gap = now - prev_present;
-    prev_present = now;
-    if (now - last_fps_time >= fps_iv) {
-        extern const char *game_level_name(void);
-        uint64_t st0 = SDL_GetTicksNS();
-        if (last_fps_time > 0)
-            LOG("[vk] t=%.1f frame %llu %.1f fps max %.0fms level %s (%s)\n", now, (unsigned long long)total_frames,
-                frames / (now - last_fps_time), max_gap * 1000.0, game_level_name(), renderer_stats());
-        static int ntime;
-        if (getenv("LARECOMP_TICK_LOG") && ntime++ < 20) LOG("[vk] (stats took %.2f ms)\n", (SDL_GetTicksNS() - st0) / 1e6);
-        max_gap = 0;
-        frames = 0;
-        last_fps_time = now;
     }
 }
 
@@ -1414,6 +1427,7 @@ void ui_window_init(void) {
     create_swapchain();
     vk_exec_init();
     vk_shaders_init();
+    g_vk_ready = true;
     vk_astc_gpu_selftest();  // (LARECOMP_ASTC_SELFTEST only)
     pthread_t t;
     pthread_create(&t, NULL, pc_saver, NULL);

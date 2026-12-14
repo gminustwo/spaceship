@@ -5,6 +5,9 @@
 typedef struct {  // what a command buffer being recorded has bound
     uint64_t pipe, set, vb, ib;
     uint64_t vb_off, ib_off;
+    uint64_t others[3];   // sets 0 - 2
+    uint64_t mi, mi_off;  // the last vertex buffer: a model's matrix numbers (three 32-bit ones a corner)
+    VkPipelineLayout sets_layout;  // (set 3's, as it was bound)
     VkIndexType ib_type;
     VkPipelineLayout layout;
     VkShaderStageFlags stages;
@@ -21,6 +24,15 @@ void wide_mapped(uint64_t mem, void *base);
 void wide_buffer(uint64_t buf, uint64_t mem, uint64_t off);
 void wide_buffer_gone(uint64_t buf);
 void wide_pipelines(uint32_t n, const VkGraphicsPipelineCreateInfo *ci, const VkPipeline *made);
+// What the tables know (also gvk_frames.c's): a buffer's bytes where the game has them mapped (NULL: the GPU's own memory),
+// a pipeline's position format, whether its vertices name their matrix (*index_at: that input's binding and offset),
+// and the four pieces of set 3's matrix memory
+const uint8_t *wide_bytes(uint64_t buf, uint64_t off);
+bool wide_pipe(uint64_t pipe, uint32_t *format, uint32_t *stride, bool *models);
+bool wide_set(uint64_t set, uint64_t buf[4], uint64_t off[4], VkDescriptorSetLayout *layout);
+void wide_sets_made(uint32_t n, const VkDescriptorSet *sets, const VkDescriptorSetLayout *layouts);
+bool wide_is_2d(const float proj[16]);
+uint64_t wide_texture(const WideCb *w);  // the first texture bound (its view; 0: none)
 void wide_sets(uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *k);
 void wide_bind_sets(WideCb *w, uint32_t first, uint32_t n, const VkDescriptorSet *sets);
 // vkCmdPushConstants: true when it's the projection, which goes out with the next draw
