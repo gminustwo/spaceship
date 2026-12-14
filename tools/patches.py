@@ -90,6 +90,12 @@ def wide(gen, b):
     return own(gen, b) + ' { extern void rt_wide_aspect(Cpu *); rt_wide_aspect(c); }'
 
 
+def no_damage(gen, b):
+    """Pikmin 1 takes a hit off a captain's health (s0 = s1, the health, - s0): not with the cheat on."""
+    word(gen, b, 0x1e203820)
+    return '{ extern int rt_cheat_hit(Cpu *, int); if (rt_cheat_hit(c, 0)) c->v[0] = (uint32_t)c->v[1]; else { ' + own(gen, b) + ' } }'
+
+
 # Hagi's assertion reporter (file or expression, ..., a printf format and its arguments), at its first instruction: what
 # it's given goes in the log (runtime/hle/game.c rt_hagi_assert). The same code in both games.
 GAMES = {
@@ -99,6 +105,11 @@ GAMES = {
                                0x7000108e0c: before('rt_hud_load1'),  # P2DScreen::set
                                0x700010918c: before('rt_hud_draw1'),  # P2DScreen::draw
                                # P2DPane::draw: not what's parked beside the 16:9 picture, which a wider one would show
+                               # (cheats: runtime/hle/game.c)
+                               **{a: no_damage for a in (0x700008514c, 0x70000852c0, 0x70000853fc, 0x7000085568, 0x7000085808,
+                                                         0x7000085970, 0x7000085a44, 0x7000085b3c)},
+                               0x7000085698: lambda gen, a: '{ extern int rt_cheat_hit(Cpu *, int); if (!rt_cheat_hit(c, 1)) { ' + own(gen, a) + ' } }',
+                               0x7000001abc: before('rt_cheat_clock1'),  # WorldClock::update(how fast)
                                0x7000106aa8: lambda gen, a: '{ extern int rt_pane_off(Cpu *); if (rt_pane_off(c)) return; } ' + own(gen, a),
                                **hagi_patches((0x70001cdf50, 0x70001dfa68), 0x70001ce488, 0x70001ce480, 0x70001b7c34,
                                               0x70001bfb34, 0x70001c6bfc, 0x70002e58b0,
@@ -107,6 +118,10 @@ GAMES = {
                                0x7000133794: wide,  # CullFrustum::updatePlanes: aspect ratio x tan(half the angle)
                                0x700013e6a8: before('rt_hud_load2'),  # BloGroup::addBlo
                                0x700043dea8: before('rt_hud_draw2'),  # J2DScreen::draw
+                               # (cheats: runtime/hle/game.c) Navi::addDamage and the one of a blow that knocks a captain down
+                               0x70000d0be0: before('rt_cheat_damage2'), 0x70000d0a28: before('rt_cheat_damage2'),
+                               # TimeMgr::update
+                               0x70001c900c: lambda gen, a: '{ extern int rt_cheat_clock2(Cpu *); if (rt_cheat_clock2(c)) return; } ' + own(gen, a),
                                **hagi_patches((0x70002b2ed0, 0x70002c4f48), 0x70002b3408, 0x70002b3400, 0x70002c503c,
                                               0x700029f554, 0x70002ab7ec, 0x70004b0dd0,
                                               0x70004b0828, 0x70004b1728, 0x70004a3284, 0x700023c440)}, variants={}, light=set()),

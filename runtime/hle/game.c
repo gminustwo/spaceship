@@ -17,13 +17,43 @@
 
 int g_start_screen;  // runtime/ui/launcher.mm: the start screen is up - before the first boot nothing is loaded
 
-// Where the player is, for the logs ("-": not known yet)
-const char *game_level_name(void) { return "-"; }
-const char *game_map_now(void) { return "-"; }
+// Where the player is, for the logs and the Discord status: by the files the games open as they go somewhere
+typedef struct { int game; const char *in, *name; } Place;
+static const Place g_places[] = {
+    {1, "/courses/practice/", "The Impact Site"}, {1, "/courses/stage1/", "The Forest of Hope"},
+    {1, "/courses/stage2/", "The Forest Navel"}, {1, "/courses/stage3/", "The Distant Spring"},
+    {1, "/courses/laststage/", "The Final Trial"}, {1, "/cinemas/titles/", "the title"}, {1, "/cinemas/opening/", "the opening"},
+    // (a cave's layout is read as it's entered, the area around it on the way back out)
+    {2, "/caveinfo/us/tutorial_1", "Emergence Cave"}, {2, "/caveinfo/us/tutorial_2", "Subterranean Complex"},
+    {2, "/caveinfo/us/tutorial_3", "Frontier Cavern"}, {2, "/caveinfo/us/forest_1", "Hole of Beasts"},
+    {2, "/caveinfo/us/forest_2", "White Flower Garden"}, {2, "/caveinfo/us/forest_3", "Bulblax Kingdom"},
+    {2, "/caveinfo/us/forest_4", "Snagret Hole"}, {2, "/caveinfo/us/yakushima_1", "Citadel of Spiders"},
+    {2, "/caveinfo/us/yakushima_2", "Glutton's Kitchen"}, {2, "/caveinfo/us/yakushima_3", "Shower Room"},
+    {2, "/caveinfo/us/yakushima_4", "Submerged Castle"}, {2, "/caveinfo/us/last_1", "Cavern of Chaos"},
+    {2, "/caveinfo/us/last_2", "Hole of Heroes"}, {2, "/caveinfo/us/last_3", "Dream Den"},
+    {2, "/caveinfo/us/ch_", "challenge mode"}, {2, "/caveinfo/us/vs_", "2-player battle"},
+    {2, "/map/tutorial/", "Valley of Repose"}, {2, "/map/forest/", "Awakening Wood"}, {2, "/map/yakushima/", "Perplexing Pool"},
+    {2, "/map/last", "Wistful Wild"}, {2, "/map/zukan/", "the Piklopedia"}, {2, "/worldmap.szs", "the world map"}, {2, "/title.szs", "the title"},
+};
+static _Atomic(const char *) g_place;
+const char *game_level_name(void) { const char *p = g_place; return p ? p : "-"; }
+const char *game_map_now(void) { return game_level_name(); }
 bool game_in_battle(void) { return false; }
 
-// Each file the game opens (services/fs.c): nothing is read from it yet
-void game_romfs_read(const char *path) { (void)path; }
+// Each file the game opens (services/fs.c)
+void game_romfs_read(const char *path) {
+    if (ENV("LARECOMP_FILES_LOG")) LOG("[files] %s\n", path);  // (debug)
+    const int game = !strcmp(title_now()->key, "pluck1") ? 1 : !strcmp(title_now()->key, "pluck2") ? 2 : 0;
+    for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++) {
+        if (g_places[i].game != game || !strstr(path, g_places[i].in)) continue;
+        if (g_place == g_places[i].name) return;
+        g_place = g_places[i].name;
+        extern uint64_t renderer_present_count(void);
+        LOG("[state] %s (frame %llu)\n", g_places[i].name, (unsigned long long)renderer_present_count());
+        return;
+    }
+}
+RT_ON_RESET(place_reset) { g_place = NULL; }
 
 // The game's frames per second: its own (both run at 30)
 int game_frame_rate(void) { return 30; }
@@ -147,6 +177,40 @@ float rt_gun_view_scale(void) { return 1.0f; }
 uint64_t game_player(void) { return 0; }
 bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they need the scene's depth and motion)
 
+// Cheats (Cheats tab; where the games' code asks: tools/patches.py)
+static float s_reg(const Cpu *c, int r) {
+    uint32_t b = (uint32_t)c->v[r];
+    float f;
+    memcpy(&f, &b, 4);
+    return f;
+}
+static void cheat_used(const char *what, float n) {
+    static int said;
+    if (said++ < 20) LOG("[cheat] %s (%g)\n", what, n);
+}
+int rt_cheat_hit(Cpu *c, int fixed) {  // Pikmin 1: a captain is hit for s0 (fixed: 10)
+    if (!g_settings.cheat_inf_hp) return 0;
+    cheat_used("a captain's hit not taken", fixed ? 10 : s_reg(c, 0));
+    return 1;
+}
+void rt_cheat_damage2(Cpu *c) {  // Pikmin 2: the same
+    if (!g_settings.cheat_inf_hp) return;
+    cheat_used("a captain's hit not taken", s_reg(c, 0));
+    c->v[0] = 0;
+}
+static void clock_log(uint64_t at) {  // (debug) LARECOMP_CLOCK_LOG=1: the game's time of day now and then
+    static int n;
+    if (ENV("LARECOMP_CLOCK_LOG") && n++ % 300 == 0) LOG("[clock] %.4f o'clock%s\n", *(const float *)(uintptr_t)at, g_settings.cheat_stop_day ? " (stopped)" : "");
+}
+void rt_cheat_clock1(Cpu *c) {  // Pikmin 1's clock, about to go on at s0 times its speed
+    clock_log(c->x[0] + 0x18);
+    if (g_settings.cheat_stop_day) c->v[0] = 0;
+}
+int rt_cheat_clock2(Cpu *c) {  // Pikmin 2's: stays where it is
+    clock_log(c->x[0] + 0x2ec);
+    return g_settings.cheat_stop_day;
+}
+
 // The picture's shape: wider than the games' 16:9 in a window that is, unless the Video tab says otherwise
 // (runtime/hle/gvk_wide.c)
 bool widescreen_allowed(void) { return !title_now()->nvn && g_settings.aspect == ASPECT_UNLOCKED; }
@@ -176,6 +240,7 @@ bool game_presence(char *details, size_t dcap, char *state, size_t scap) {
     extern uint64_t renderer_present_count(void);
     if (g_start_screen || !renderer_present_count()) return false;
     snprintf(details, dcap, "%s", title_now()->port);
-    if (scap) state[0] = 0;
+    const char *at = g_place;
+    if (scap) snprintf(state, scap, "%s", at && at[0] >= 'A' && at[0] <= 'Z' ? at : "");  // (an area, not "the title")
     return true;
 }

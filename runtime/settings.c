@@ -291,6 +291,7 @@ void settings_load(void) {
         else if (!strcmp(key, "infinite_energy")) g_settings.inf_energy = atoi(val) != 0;
         else if (!strcmp(key, "infinite_missiles")) g_settings.inf_missiles = atoi(val) != 0;
         else if (!strcmp(key, "infinite_power_bombs")) g_settings.inf_power_bombs = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_stop_day")) g_settings.cheat_stop_day = atoi(val) != 0;
         else if (!strcmp(key, "cheat_infinite_hp")) g_settings.cheat_inf_hp = atoi(val) != 0;
         else if (!strcmp(key, "cheat_max_coins")) g_settings.cheat_max_coins = atoi(val) != 0;
         else if (!strcmp(key, "cheat_infinite_confetti")) g_settings.cheat_inf_confetti = atoi(val) != 0;
@@ -489,6 +490,7 @@ static void write_settings(void *o) {
             g_settings.hint_seconds, g_settings.hint_on_l3, g_settings.inf_energy, g_settings.inf_missiles,
             g_settings.inf_power_bombs);
     put(o, "unlock_hard = %d\n", g_settings.unlock_hard);
+    put(o, "cheat_stop_day = %d\n", g_settings.cheat_stop_day);
     put(o, "cheat_infinite_hp = %d\ncheat_max_coins = %d\ncheat_infinite_confetti = %d\ncheat_infinite_ring_time = %d\n",
         g_settings.cheat_inf_hp, g_settings.cheat_max_coins, g_settings.cheat_inf_confetti, g_settings.cheat_inf_ring_time);
     put(o, "cheat_infinite_ring_moves = %d\n", g_settings.cheat_inf_ring_moves);
