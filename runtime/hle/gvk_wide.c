@@ -14,6 +14,7 @@
 // The games' culling follows the shape in tools/patches.py (rt_wide_*), the HUD's side pieces in runtime/hle/wide_hud.c.
 #include "gvk_wide.h"
 #include "gvk_frames.h"
+#include "gvk_world.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -26,6 +27,8 @@ double output_scale_shape(void);
 uint32_t rt_hagi_width(void), rt_hagi_height(void);
 bool movie_on_screen(void);  // movie.c
 _Atomic bool g_wide_trace;
+static bool g_menu;  // a 2D background has been drawn over the whole picture in this frame
+void wide_frame(void) { g_menu = false; }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -261,7 +264,7 @@ static void place(WideCb *w, VkCommandBuffer cb, float shape, float f, bool wind
         float x0 = r.offset.x, x1 = x0 + r.extent.width;
         if (window || x1 - x0 < 0.98f * w->view.width) x0 = mid + (x0 - mid) / shape, x1 = mid + (x1 - mid) / shape;  // (part of the picture)
         // A menu: nothing beside the middle 16:9, where the games keep what isn't to be seen yet
-        if (!window && w->menu && is_2d(w->proj) && !flat(w->proj)) x0 = fmaxf(x0, mid - mid / shape), x1 = fminf(x1, mid + mid / shape);
+        if (!window && g_menu && is_2d(w->proj) && !flat(w->proj)) x0 = fmaxf(x0, mid - mid / shape), x1 = fminf(x1, mid + mid / shape);
         x0 = fmaxf(roundf(x0), 0), x1 = fmaxf(roundf(x1), x0);
         r.offset.x = (int32_t)x0, r.extent.width = (uint32_t)(x1 - x0);
     }
@@ -275,7 +278,7 @@ void wide_draw(WideCb *w, VkCommandBuffer cb, bool indexed, uint32_t count, uint
     const float shape = (float)output_scale_shape();
     float f = 1.0f;
     bool window = false;
-    if (shape > 1.001f || g_wide_trace) {
+    if (shape > 1.001f || g_wide_trace || world_wanted()) {
         float b[4];
         f = 1.0f / shape;
         bool known = is_2d(w->proj) && bounds(w, indexed, count, first, voff, b);
@@ -284,8 +287,8 @@ void wide_draw(WideCb *w, VkCommandBuffer cb, bool indexed, uint32_t count, uint
             // perspective part of a menu's background where there is one (Pikmin 2's file select), else a piece of
             // something in the middle (its message box's shade)
             bool all = b[2] < -0.985f && b[3] > 0.985f;
-            if (all && !flat(w->proj)) w->menu = true;
-            if (all || flat(w->proj) || w->menu) f = 1.0f;
+            if (all && !flat(w->proj)) g_menu = true;
+            if (all || flat(w->proj) || g_menu) f = 1.0f;
             if (all && flat(w->proj) && movie_on_screen()) f = 1.0f / shape;  // (a movie's picture: black beside it)
         }
         if (is_texture(w)) f = 1.0f;
@@ -295,6 +298,10 @@ void wide_draw(WideCb *w, VkCommandBuffer cb, bool indexed, uint32_t count, uint
                            b[3], count, f == 1.0f && shape > 1.001f ? " (not squeezed)" : "");
             else LOG("[trace]   2D: place unknown\n");
         }
+    }
+    if (is_2d(w->proj) && !flat(w->proj) && world_due(false, g_menu)) {  // (HDR: the world before the HUD goes over it)
+        extern void gvk_copy_world(VkCommandBuffer cb);  // gvk.c
+        gvk_copy_world(cb);
     }
     place(w, cb, shape, f, window);
     if (w->proj_state == 2 && w->sent == f) return;

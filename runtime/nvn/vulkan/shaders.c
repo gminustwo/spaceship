@@ -723,13 +723,27 @@ static const char *builtin_src(const char *name, int *stage) {
         *stage = STAGE_FRAGMENT;
         return "#version 450\n"
                "layout(set = 0, binding = 0) uniform sampler2D t;\n"
-               "layout(push_constant) uniform P { layout(offset = 32) vec4 m; } pc;\n"
+               "layout(set = 0, binding = 1) uniform sampler2D world;\n"
+               "layout(push_constant) uniform P { layout(offset = 32) vec4 m; vec4 n; } pc;\n"
                "layout(location = 0) in vec2 uv;\n"
                "layout(location = 0) out vec4 o;\n" HDR_FUNCS
+               "float top(vec3 c) { return mix(dot(c, vec3(0.2126, 0.7152, 0.0722)), max(c.r, max(c.g, c.b)), 0.5); }\n"
                "void main() {\n"
                "  vec3 c = texture(t, uv).rgb;\n"
                "  if (pc.m.x > 1.5) c = from2020 * (pq_dec(c) / pc.m.y);\n"
                "  else if (pc.m.x > 0.5) c = srgb_dec(c);\n"
+               // A game in 8-bit color (n.x; runtime/hle/gvk.c): its world as it was before the HUD went over it, in
+               // mipmaps. Where the picture still is the world, what's bright there goes on past paper white: n.y (the
+               // peak over it) for what stands out from around it - a glow, a glint -, a little for a bright whole (snow).
+               "  if (pc.n.x > 0.5) {\n"
+               "    vec3 s = clamp(c, 0.0, 1.0); s = mix(s * 12.92, 1.055 * pow(s, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), s));\n"
+               "    vec3 d = abs(s - textureLod(world, uv, 0.0).rgb);\n"
+               "    float same = 1.0 - smoothstep(0.02, 0.10, max(d.r, max(d.g, d.b)));\n"
+               "    float l = top(c), around = top(srgb_dec(textureLod(world, uv, 5.0).rgb));\n"
+               "    float hi = smoothstep(0.5, 1.0, l);\n"
+               "    float out_of = clamp((l - around) * 1.8, 0.0, 1.0);\n"
+               "    c *= mix(1.0, pc.n.z * (1.0 + (pc.n.y - 1.0) * hi * hi * (0.12 + 0.88 * out_of * out_of)), same);\n"
+               "  }\n"
                "  c = from2020 * max(to2020 * c, 0.0);\n"
                "  if (pc.m.z > 0.5) { c = clamp(c, 0.0, 1.0); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }\n"
                "  o = vec4(c, 1.0);\n"

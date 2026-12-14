@@ -23,6 +23,7 @@
 #define VK_COMPAT_IMPL  // (the functions themselves, not the NVN backend's stand-ins: the game uses plain Vulkan 1.0)
 #include "../nvn/vulkan/vk.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -33,6 +34,7 @@
 #include "../title.h"
 #include "gvk_frames.h"
 #include "gvk_wide.h"
+#include "gvk_world.h"
 #include "hagi.h"
 
 static _Atomic bool g_trace;
@@ -68,6 +70,7 @@ typedef struct {
     VkImageView view[2 * MAX_SC_IMAGES];  // the game's views of them, and its framebuffers with one
     VkFramebuffer fb[2 * MAX_SC_IMAGES];
     uint32_t pic_w, pic_h;
+    World world[MAX_SC_IMAGES];       // HDR: the picture without its HUD
 } Swapchain;
 static Swapchain *g_sc;
 static bool among(const void *list, int n, uint64_t h) {
@@ -326,13 +329,78 @@ HLE_FUNC("vkCreateImageView", gvk_create_image_view) {
     VkImageViewCreateInfo ci = *ARG(const VkImageViewCreateInfo *, 1);
     ci.format = format_of(ci.format);
     VkResult r = vkCreateImageView(g_vk.dev, &ci, NULL, ARG(VkImageView *, 3));
-    if (!r) obj_made(O_VIEW, *ARG(uint64_t *, 3));
+    if (!r) obj_made(O_VIEW, *ARG(uint64_t *, 3)), world_view_made(*ARG(VkImageView *, 3), ci.image, ci.format);
     if (!r && g_sc && among(g_sc->image, MAX_SC_IMAGES, (uint64_t)ci.image)) into(g_sc->view, 2 * MAX_SC_IMAGES, *ARG(uint64_t *, 3));
     RET(r);
 }
 HLE_FUNC("vkDestroyImageView", gvk_vkDestroyImageView) { fr_object_gone(); obj_gone(O_VIEW, c->x[1]); c->x[2] = 0; CALL8(vkDestroyImageView); }
-MAKES(vkCreateSampler, O_SAMPLER)
-DESTROYS(vkDestroySampler, O_SAMPLER)
+// Texture filtering (Advanced tab, live): each of the games' samplers has a twin with anisotropic filtering, which goes
+// into the descriptors in its place (sampler_now). Not those that take the nearest pixel: they mean to.
+// The twin also leaves out what Hagi adds to the mip level (hagi.config's ForceNativeMipmap): log2 of its factor, so a
+// picture six times as sharp shows textures as blurred as the GameCube's at any distance.
+typedef struct Sampler { struct Sampler *next; VkSampler game, own; int aniso; float blur; VkSamplerCreateInfo ci; } Sampler;
+static Sampler *g_samplers[256];
+static pthread_mutex_t g_sampler_lock = PTHREAD_MUTEX_INITIALIZER;
+static Sampler **sampler_slot(VkSampler s) { return &g_samplers[obj_slot((uint64_t)s) & 255]; }
+int vk_aniso_setting(void);  // runtime/nvn/vulkan/textures.c
+
+static VkSampler sampler_now(VkSampler game) {
+    if (!game) return game;
+    int a = vk_aniso_setting();
+    VkSampler use = game;
+    pthread_mutex_lock(&g_sampler_lock);
+    for (Sampler *s = *sampler_slot(game); s; s = s->next) {
+        if (s->game != game) continue;
+        if (s->aniso != a && s->ci.minFilter == VK_FILTER_LINEAR && s->ci.magFilter == VK_FILTER_LINEAR) {
+            VkSamplerCreateInfo ci = s->ci;
+            ci.anisotropyEnable = a > 1;
+            ci.maxAnisotropy = ci.anisotropyEnable ? (a < (int)g_vk.props.limits.maxSamplerAnisotropy ? a : g_vk.props.limits.maxSamplerAnisotropy) : 1;
+            ci.mipLodBias -= s->blur;
+            VkSampler own = VK_NULL_HANDLE;
+            if (ci.anisotropyEnable && vkCreateSampler(g_vk.dev, &ci, NULL, &own) == VK_SUCCESS) obj_made(O_SAMPLER, (uint64_t)own);
+            s->own = own, s->aniso = a;  // (the old twin stays for frames under way; freed with the rest)
+        }
+        if (s->own) use = s->own;
+        break;
+    }
+    pthread_mutex_unlock(&g_sampler_lock);
+    return use;
+}
+HLE_FUNC("vkCreateSampler", gvk_create_sampler) {
+    const VkSamplerCreateInfo *ci = ARG(const VkSamplerCreateInfo *, 1);
+    VkSampler *out = ARG(VkSampler *, 3);
+    VkResult r = vkCreateSampler(g_vk.dev, ci, NULL, out);
+    if (!r) {
+        obj_made(O_SAMPLER, (uint64_t)*out);
+        GLOG("sampler: filter %d/%d mip %d lod %g..%g bias %g aniso %g wrap %d %d\n", ci->minFilter, ci->magFilter, ci->mipmapMode, ci->minLod,
+             ci->maxLod, ci->mipLodBias, ci->anisotropyEnable ? ci->maxAnisotropy : 0, ci->addressModeU, ci->addressModeV);
+        if (!ci->pNext) {
+            Sampler *s = calloc(1, sizeof *s);
+            s->game = *out, s->ci = *ci, s->blur = ci->maxLod > 0 ? log2f((float)hagi_factor()) : 0;
+            pthread_mutex_lock(&g_sampler_lock);
+            Sampler **at = sampler_slot(*out);
+            s->next = *at, *at = s;
+            pthread_mutex_unlock(&g_sampler_lock);
+        }
+    }
+    RET(r);
+}
+HLE_FUNC("vkDestroySampler", gvk_destroy_sampler) {
+    VkSampler g = (VkSampler)c->x[1], own = VK_NULL_HANDLE;
+    pthread_mutex_lock(&g_sampler_lock);
+    for (Sampler **p = sampler_slot(g); *p; p = &(*p)->next)
+        if ((*p)->game == g) {
+            Sampler *s = *p;
+            own = s->own, *p = s->next;
+            free(s);
+            break;
+        }
+    pthread_mutex_unlock(&g_sampler_lock);
+    fr_object_gone();
+    obj_gone(O_SAMPLER, (uint64_t)g), obj_gone(O_SAMPLER, (uint64_t)own);
+    vkDestroySampler(g_vk.dev, g, NULL);
+    vkDestroySampler(g_vk.dev, own, NULL);
+}
 
 // ------------------------------------------------------------------ shaders, pipelines, descriptors
 HLE_FUNC("vkCreateShaderModule", gvk_create_shader_module) {
@@ -423,6 +491,7 @@ HLE_FUNC("vkUpdateDescriptorSets", gvk_update_descriptor_sets) {
         for (uint32_t k = 0; k < w[i].descriptorCount; k++) {
             ii[ni] = in[i].pImageInfo[k];
             if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER) ii[ni].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            if (w[i].descriptorType <= VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) ii[ni].sampler = sampler_now(ii[ni].sampler);
             ni++;
         }
     }
@@ -508,7 +577,7 @@ HLE_FUNC("vkCreateFramebuffer", gvk_create_framebuffer) {
     if (screen) own.width = g_sc->w, own.height = g_sc->h;
     GLOG("framebuffer: %ux%u, %u attachments, from %llx\n", ci->width, ci->height, ci->attachmentCount, (unsigned long long)c->x[30]);
     VkResult r = vkCreateFramebuffer(g_vk.dev, ci, NULL, ARG(VkFramebuffer *, 3));
-    if (!r) obj_made(O_FRAMEBUFFER, *ARG(uint64_t *, 3));
+    if (!r) obj_made(O_FRAMEBUFFER, *ARG(uint64_t *, 3)), world_framebuffer_made(*ARG(VkFramebuffer *, 3), ci->attachmentCount, ci->pAttachments);
     if (!r && screen) into(g_sc->fb, 2 * MAX_SC_IMAGES, *ARG(uint64_t *, 3));
     RET(r);
 }
@@ -587,6 +656,12 @@ static void cb_resume(VkCommandBuffer cb) {
     fr_pass_begin(cb, &bi);
 }
 
+void gvk_copy_world(VkCommandBuffer cb) {  // (gvk_wide.c: inside a pass, whose bindings stay)
+    cb_suspend(cb);
+    world_copy(cb, rt_hagi_width(), rt_hagi_height());
+    cb_resume(cb);
+}
+
 HLE_FUNC("vkBeginCommandBuffer", gvk_begin_command_buffer) {
     TRACE("BEGIN %llx flags %u\n", (unsigned long long)c->x[0], ARG(const VkCommandBufferBeginInfo *, 1)->flags);
     CbState *s = cb_state(ARG(VkCommandBuffer, 0));
@@ -602,8 +677,10 @@ HLE_FUNC("vkCmdBeginRenderPass", gvk_cmd_begin_render_pass) {
     s->resume = pass_resume(bi->renderPass), s->fb = bi->framebuffer, s->area = bi->renderArea;
     TRACE("pass from %llx %llx: framebuffer %llx, area %d,%d %u x %u\n", (unsigned long long)c->x[30], (unsigned long long)bi->renderPass, (unsigned long long)bi->framebuffer,
           bi->renderArea.offset.x, bi->renderArea.offset.y, bi->renderArea.extent.width, bi->renderArea.extent.height);
-    if (g_sc && among(g_sc->fb, 2 * MAX_SC_IMAGES, (uint64_t)bi->framebuffer) && bi->renderArea.extent.width && bi->renderArea.extent.height)
+    if (g_sc && among(g_sc->fb, 2 * MAX_SC_IMAGES, (uint64_t)bi->framebuffer) && bi->renderArea.extent.width && bi->renderArea.extent.height) {
         g_sc->pic_w = bi->renderArea.extent.width, g_sc->pic_h = bi->renderArea.extent.height;
+        if (world_due(true, false)) world_copy(ARG(VkCommandBuffer, 0), g_sc->pic_w, g_sc->pic_h);  // (a frame without a HUD)
+    } else world_pass(bi->framebuffer);
     full_barrier(ARG(VkCommandBuffer, 0));
     fr_pass_begin(ARG(VkCommandBuffer, 0), bi);
 }
@@ -813,6 +890,7 @@ static void swapchain_free(Swapchain *s) {
     for (uint32_t i = 0; i < s->n; i++) {
         vk_views_forget(&s->back[i]);
         vk_defer_image(s->image[i], s->mem[i]);
+        world_free(&s->world[i]);
     }
     // (the struct stays: a present under way on another thread may still look at it - 8 small ones a session at most)
 }
@@ -913,6 +991,7 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
         extern void game_pace_present(int interval);  // runtime/hle/game.c
         game_pace_present(1);
         hagi_frame();
+        wide_frame();
         extern void backend_present_crop(const int crop[4]);  // device.c
         const bool own = fr_present(s->image[i], s->format, s->pic_w, s->pic_h);
         const int whole[4] = {0, 0, 0, 0}, part[4] = {0, 0, (int)s->pic_w, (int)s->pic_h};
@@ -922,6 +1001,11 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
             backend_game_frame(&s->tex[i]);
         } else {
             vk_full_barrier(vk_cmd());  // (the game's drawing, submitted before: done and visible to the presenter's)
+            s->back[i].world = NULL;
+            if (world_take() && world_wanted()) {
+                world_keep(vk_cmd(), &s->world[i], s->w, s->h, s->pic_w, s->pic_h);
+                s->back[i].world = &s->world[i].back;
+            }
             uint64_t seq = vk_pending_seq();
             backend_present(&s->tex[i]);
             s->seq[i] = seq;
@@ -938,6 +1022,9 @@ RT_ON_RESET(gvk_reset) {
     vkDeviceWaitIdle(g_vk.dev);
     vk_queue_unlock();
     objs_free();
+    for (int i = 0; i < 256; i++)
+        for (Sampler *s = g_samplers[i], *n; s; s = n) n = s->next, free(s);
+    memset(g_samplers, 0, sizeof g_samplers);
     pthread_mutex_lock(&g_pass_lock);
     g_npasses = 0;
     pthread_mutex_unlock(&g_pass_lock);

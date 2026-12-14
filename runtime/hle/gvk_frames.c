@@ -27,6 +27,7 @@
 #include "../hle.h"
 #include "../nvn/renderer.h"
 #include "../settings.h"
+#include "gvk_world.h"
 #include "hagi.h"
 
 // ------------------------------------------------------------------ the notes of a frame
@@ -661,6 +662,7 @@ typedef struct {
     VmaAllocation mem;
     NvnTexture tex;
     TexBackend back;
+    World world;       // HDR: the same without its HUD
     bool busy;         // being drawn, or waiting to be shown
     uint64_t seen;     // the presenter's submission that read it last
 } Pic;
@@ -750,7 +752,7 @@ static int pic_free(VkFormat format, uint32_t w, uint32_t h) {
         vk_queue_lock();
         vkDeviceWaitIdle(g_vk.dev);
         vk_queue_unlock();
-        for (int i = 0; i < g_npic; i++) vk_views_forget(&g_pic[i].back), vmaDestroyImage(g_vk.vma, g_pic[i].image, g_pic[i].mem);
+        for (int i = 0; i < g_npic; i++) world_free(&g_pic[i].world), vk_views_forget(&g_pic[i].back), vmaDestroyImage(g_vk.vma, g_pic[i].image, g_pic[i].mem);
         memset(g_pic, 0, sizeof g_pic);
         g_npic = 0;
     }
@@ -952,7 +954,7 @@ static void replay(Slot *s, const Frame *c, const Frame *b, float t) {
     }
     full_barrier(cb);
 }
-static void keep(VkCommandBuffer cb, VkImage from, Pic *p, uint32_t w, uint32_t h) {
+static void keep(VkCommandBuffer cb, VkImage from, Pic *p, uint32_t w, uint32_t h, bool world) {
     VkImageMemoryBarrier m = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
                               .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
                               .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
@@ -960,6 +962,8 @@ static void keep(VkCommandBuffer cb, VkImage from, Pic *p, uint32_t w, uint32_t 
     vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &m);
     const VkImageCopy r = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .extent = {w, h, 1}};
     vkCmdCopyImage(cb, from, VK_IMAGE_LAYOUT_GENERAL, p->image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+    if (world) world_keep(cb, &p->world, w, h, w, h);
+    p->back.world = world ? &p->world.back : NULL;
     full_barrier(cb);
 }
 
@@ -1064,6 +1068,7 @@ bool fr_present(VkImage image, VkFormat format, uint32_t w, uint32_t h) {
         g_clock.next_out += out;
     }
     g_frames++;
+    const bool world = world_take() && world_wanted();
     bool again = false;
     for (int i = 0; i < j.n; i++) again |= t[i] < 1;
     if (again && c->whole && b->whole && !c->bad && c->ndraw) match(c, b);
@@ -1109,7 +1114,7 @@ bool fr_present(VkImage image, VkFormat format, uint32_t w, uint32_t h) {
                 if ((t[i] < 1) != (pass == 1)) continue;
                 if (pass) replay(s, c, b, t[i]);
                 j.pic[i] = pic_free(format, w, h);
-                keep(s->cb, image, &g_pic[j.pic[i]], w, h);
+                keep(s->cb, image, &g_pic[j.pic[i]], w, h, world);
             }
         VK_CHECK(vkEndCommandBuffer(s->cb));
         const VkSubmitInfo si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &s->cb};

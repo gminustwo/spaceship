@@ -8373,10 +8373,16 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
         memcpy(pc, pv, 32);
         pc[8] = pq ? 2.0f : tex_linear(b) ? 0.0f : 1.0f, pc[9] = vk_hdr_ui_nits(), pc[10] = lin_sdr;
         pc[11] = pc[12] = pc[13] = pc[14] = pc[15] = 0;
+        VkImageView world = src;
+        if (b->world && !lin_sdr) {
+            static const VkComponentMapping id = {0};
+            world = vk_image_view(b->world, VK_IMAGE_VIEW_TYPE_2D, b->world->format, 0, b->world->levels, 0, 1, id, VK_IMAGE_ASPECT_COLOR_BIT);
+            pc[12] = 1, pc[13] = (float)g_settings.hdr_peak / (float)g_settings.hdr_paper, pc[14] = (float)g_settings.hdr_paper / vk_hdr_ui_nits();
+        }
         VkViewport vp = {vx, vy, vw, vh, 0, 1};
         vkCmdSetViewport(cb, 0, 1, &vp);
         VkFormat f = lin_sdr ? g_vk.sc_format : VK_FORMAT_R16G16B16A16_SFLOAT;
-        vk_hdr_draw(cb, vk_hdr_pipeline("present.vert", "present_hdr.frag", f, false), src, pc);
+        vk_hdr_draw2(cb, vk_hdr_pipeline("present.vert", "present_hdr.frag", f, false), src, world, pc);
         VkViewport full = {0, 0, (float)g_vk.sc_extent.width, (float)g_vk.sc_extent.height, 0, 1};
         vkCmdSetViewport(cb, 0, 1, &full);
         return;

@@ -234,6 +234,7 @@ typedef struct TexBackend {
     uint8_t *pg_dirty;
     // textures.c: NVN textures over the same storage with the same shape share this image
     int refs;
+    struct TexBackend *world;  // (runtime/hle/gvk_world.c: the picture without its HUD, for HDR; NULL: none)
     bool shared;  // listed in the share table under key
     struct { uint64_t addr, stride; uint32_t target, scalable, width, height, depth, levels, format, samples; } key;
     struct TexBackend *share_next;
@@ -293,6 +294,7 @@ void vk_hdr_shot_convert(const VkSpan *s, uint8_t *rgba, uint32_t *w, uint32_t *
 void vk_hdr_shot_check(const VkSpan *s, uint32_t w, uint32_t h);
 VkPipeline vk_hdr_pipeline(const char *vs, const char *fs, VkFormat fmt, bool blend);
 void vk_hdr_draw(VkCommandBuffer cb, VkPipeline p, VkImageView src, const float pc[16]);
+void vk_hdr_draw2(VkCommandBuffer cb, VkPipeline p, VkImageView src, VkImageView second, const float pc[16]);
 bool hdr_patch_tonemap(char **src);
 
 // ---- device / window (device.c)
