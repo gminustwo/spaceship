@@ -1,7 +1,7 @@
 // Start screen, shown before the game boots (user 2026-10-08, styled after Dusklight's launcher; TTYD's stage since
 // 2026-11-29 - theme.h, the curtains and the game's own pictures below): PLAY, SETTINGS, QUIT, game-files status at
 // the lower left. Nothing of the game ships
-// with StarshipRecomp: on first launch the user picks the folder with their own game files (v1.0.1), we check the main
+// with Pluck: on first launch the user picks the folder with their own game files (v1.0.1), we check the main
 // module's build id, copy the files and build the game's data image; PLAY stays disabled until that worked. The
 // background is the game's opening movie (the storybook, from the user's files), on a loop.
 //
@@ -247,7 +247,7 @@ static void set_failure(int k, const std::string &detail = "") {
         "Game packages (NSP, XCI) can't be used: choose the folder that holds the game's extracted exefs and romfs "
         "folders, or a .nup package of the game.",
         "Make sure there's about 16 GB free and try again.",
-        "StarshipRecomp needs version 1.0.1 of the game: install its update (in Ryujinx: right-click the game, Manage "
+        "Pluck needs version 1.0.1 of the game: install its update (in Ryujinx: right-click the game, Manage "
         "Title Updates) before extracting the game's data.",
         "Some of the game's files are missing. Extract the game's romfs again (in Ryujinx: right-click the game, "
         "Extract Data -> RomFS) and choose that folder.",
@@ -278,7 +278,7 @@ static bool is_dir(const std::string &p) {
 
 // exefs: the folder with main and main.npdm; romfs: the folder with the game's own data folder (Title marker). Found
 // in the picked folder or a few levels below it (some folder layouts nest them). unusable: game packages there (NSP,
-// XCI, NSZ, XCZ, NCA), which StarshipRecomp doesn't read.
+// XCI, NSZ, XCZ, NCA), which Pluck doesn't read.
 static void find_game(const std::string &dir, int depth, std::string &exefs, std::string &romfs, bool &unusable) {
     if (depth > 4 || (!exefs.empty() && !romfs.empty())) return;
     if (exefs.empty() && file_exists(dir + "/main") && file_exists(dir + "/main.npdm")) exefs = dir;
@@ -348,20 +348,20 @@ static float extract_progress(void) {  // (the copy and the build can run at onc
 // one per physical core, at most 16: every core at full load for minutes is what brings down a PC with an unstable CPU
 // (2026-10-31, an i9-14900K on a 2023 BIOS: 32 compiles, corrected machine-check errors all through, then a fatal one
 // and a reboot, twice), and the PC stays usable meanwhile. LARECOMP_BUILD_JOBS=<n> sets it.
-// A build on all cores leaves ALL_CORES_MARK until it ends or StarshipRecomp quits: still there at the next start, that
+// A build on all cores leaves ALL_CORES_MARK until it ends or Pluck quits: still there at the next start, that
 // setup was cut short (a crash, a freeze, a restart), and the start screen says to turn the option off instead of
 // setting up again by itself; a headless setup (--prepare) takes half the cores that once.
-static const char *const ALL_CORES_MARK = ".starshiprecomp-setup-all-cores";  // (in the data root)
+static const char *const ALL_CORES_MARK = ".pluck-setup-all-cores";  // (in the data root)
 static void remove_all_cores_mark(void) { remove(ALL_CORES_MARK); }
 static bool g_half_cores_once;  // (--prepare after a setup on all cores was cut short)
 static std::string g_prepare_source;  // headless setup's validated source
 static bool note_setup_source(void) {
     if (g_prepare_source.empty()) return true;
-    FILE *f = fopen(".starshiprecomp-setup-source.tmp", "wb");
+    FILE *f = fopen(".pluck-setup-source.tmp", "wb");
     if (!f) return false;
     bool ok = fwrite(g_prepare_source.data(), 1, g_prepare_source.size(), f) == g_prepare_source.size();
     ok = fclose(f) == 0 && ok;
-    return ok && plat_replace_file(".starshiprecomp-setup-source.tmp", ".starshiprecomp-setup-source");
+    return ok && plat_replace_file(".pluck-setup-source.tmp", ".pluck-setup-source");
 }
 
 static bool build_game_code(void) {
@@ -458,7 +458,7 @@ static bool take_copy(const std::string &from) {
 }
 
 // A .nup game package (runtime/nup.c: the game's files packed, nothing encrypted) chosen instead of the folders: its
-// v1.0.1 title's exefs and romfs unpacked into StarshipRecomp's copy, as a folder's are copied, then the same checks
+// v1.0.1 title's exefs and romfs unpacked into Pluck's copy, as a folder's are copied, then the same checks
 static void nup_progress(uint64_t done, uint64_t total) { g_total = total, g_done = done; }
 static bool take_package(const std::string &path) {
     rt_remove_game_files(g_root.c_str());  // (an earlier or interrupted setup's; removes the folder too)
@@ -549,7 +549,7 @@ static void prepare_game(void) {
         if (!m.empty()) { set_failure(FAIL_MISSING, m); goto done; }
     }
     {
-        // (the picked folder can't be StarshipRecomp's own copy: setting up again deletes that first)
+        // (the picked folder can't be Pluck's own copy: setting up again deletes that first)
         char a[4096], b[4096];
         mkdir(g_root.c_str(), 0755);
         if (realpath(exefs.c_str(), a) && realpath(g_root.c_str(), b) && !strncmp(a, b, strlen(b)) &&
@@ -557,7 +557,7 @@ static void prepare_game(void) {
             set_failure(FAIL_NOT_FOUND);
             goto done;
         }
-        // another StarshipRecomp's folder picked (an earlier version unpacked elsewhere): its files as set up there, and its
+        // another Pluck's folder picked (an earlier version unpacked elsewhere): its files as set up there, and its
         // saves where this copy has none (its settings were read already: the window's)
         std::string dir = parent_dir(exefs);
         if (parent_dir(romfs) == dir && check_copied_files(dir).empty()) {
@@ -624,7 +624,7 @@ extern "C" int prime_prepare(const char *source) {
         fprintf(stderr, "[launcher] the last setup, on all processor cores, didn't finish: this one uses half of them\n");
     }
     std::string stamp = setup_source(source), previous;
-    if (FILE *f = fopen(".starshiprecomp-setup-source", "rb")) {
+    if (FILE *f = fopen(".pluck-setup-source", "rb")) {
         char buf[1024]; size_t n;
         while ((n = fread(buf, 1, sizeof buf, f))) previous.append(buf, n);
         fclose(f);
@@ -633,7 +633,7 @@ extern "C" int prime_prepare(const char *source) {
         (!is_dir(g_root + "/romfs") || missing_game_data(g_root + "/romfs").empty())) {
         if (prime_game_ready(g_root.c_str())) {
             const char *ini = getenv("LARECOMP_SETTINGS");
-            if (!ini || !*ini) ini = "user/starshiprecomp.ini";
+            if (!ini || !*ini) ini = "user/pluck.ini";
             if (!file_exists(ini)) { settings_load(); settings_save(); }
             if (!file_exists(ini)) return 1;
             return printf("progress 1.0000 Game files ready.\n") < 0 || fflush(stdout) ? 1 : 0;
@@ -666,7 +666,7 @@ extern "C" int prime_prepare(const char *source) {
             if (failed) fprintf(stderr, "[setup] %s: %s\n", job.c_str(), hint.c_str());
             if (failed || !prime_game_ready(g_root.c_str()) || !note_setup_source()) return 1;
             const char *ini = getenv("LARECOMP_SETTINGS");
-            if (!ini || !*ini) ini = "user/starshiprecomp.ini";
+            if (!ini || !*ini) ini = "user/pluck.ini";
             if (!file_exists(ini)) { settings_load(); settings_save(); }
             if (!file_exists(ini)) return 1;
             return printf("progress 1.0000 Game files ready.\n") < 0 || fflush(stdout) ? 1 : 0;
@@ -1057,7 +1057,7 @@ extern "C" void menu_apply_window_requests(void *sdl_window);
 extern "C" int g_start_screen;  // runtime/hle/game.c: the start screen is up (no game loaded: don't read its memory)
 static float g_menu_gap = 0.35f;  // space under each item, in line heights
 
-// The first PLAY ever (settings.menu_tip_seen): a note on opening the StarshipRecomp menu in game (it isn't obvious),
+// The first PLAY ever (settings.menu_tip_seen): a note on opening the Pluck menu in game (it isn't obvious),
 // OK starts the game. Returns true once OK is pressed. (LAS Recomp asked "authentic 16:9 or unlocked?" first; the
 // Aspect ratio setting only matters on windows wider than 16:9, so that isn't asked.)
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip)
@@ -1080,7 +1080,7 @@ static bool menu_tip(float s) {
         static const char *const home[] = {"Home button", "Xbox button", "PlayStation button"};  // (bind_label_family)
         static const char *const sticks[] = {"both sticks pressed in", "LS + RS pressed in", "L3 + R3"};
         ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted("StarshipRecomp has its own menu: resolution, frame rate, controls, motion controls and more.");
+        ImGui::TextUnformatted("Pluck has its own menu: resolution, frame rate, controls, motion controls and more.");
         ImGui::Spacing();
         int fam = bind_label_family() % 3;
         ImGui::Text("Open it in game with F1, or on a controller with %s (or the %s).", sticks[fam], home[fam]);
@@ -1119,18 +1119,18 @@ static void update_popup(float s) {
     int st = update_state(&u, NULL, msg, sizeof msg);
     ImGui::SetWindowFontScale(1.15f);
     ImGui::PushFont(g_font_menu);
-    ImGui::TextColored(theme::heading, "StarshipRecomp %s", u.tag[0] == 'v' ? u.tag + 1 : u.tag);
+    ImGui::TextColored(theme::heading, "Pluck %s", u.tag[0] == 'v' ? u.tag + 1 : u.tag);
     ImGui::PopFont();
     ImGui::PushTextWrapPos(0);
     if (u.name[0]) ImGui::TextUnformatted(u.name);
     ImGui::Spacing();
     if (st == UPD_FAILED) {
         ImGui::TextColored(theme::warn, "%s", msg);
-        ImGui::TextDisabled("StarshipRecomp is as it was. The release page has the download.");
+        ImGui::TextDisabled("Pluck is as it was. The release page has the download.");
     } else {
         for (int i = 0; i < u.nnews; i++) ImGui::BulletText("%s", u.news[i]);
         ImGui::Spacing();
-        ImGui::TextDisabled(u.installs ? "Your game files, saves and settings stay. StarshipRecomp restarts by itself."
+        ImGui::TextDisabled(u.installs ? "Your game files, saves and settings stay. Pluck restarts by itself."
                                        : "Download it from the release page (this copy can't update itself).");
     }
     ImGui::PopTextWrapPos();
@@ -1342,7 +1342,7 @@ static void reveal_folder(const std::string &dir) {
 
 static SDL_Window *g_launcher_win;
 static bool g_files_deleted;  // set here: the start screen goes back to setting the game files up
-// Prelaunch, "Saves": where StarshipRecomp's save is, and a save imported from a Switch emulator or a folder
+// Prelaunch, "Saves": where Pluck's save is, and a save imported from a Switch emulator or a folder
 // (runtime/saveimport.c) - the current one moved aside as a backup, listed with the others to go back to.
 // LARECOMP_LAUNCHER_SHOT=<frame>:askimport (test): the list; :askimport<n> the question for its n-th; :import<n> that
 // one imported, as if Import was chosen.
@@ -1376,7 +1376,7 @@ static std::string save_label(const FoundSave &s) {  // "Eden (joe) - Feb 6, 202
     return l + " - " + when(s.mtime) + " - " + sz;
 }
 
-static bool own_save(void) {  // (StarshipRecomp has a save: what an import moves aside)
+static bool own_save(void) {  // (Pluck has a save: what an import moves aside)
     std::string d = std::string(saves_dir()) + "/save_0";
     DIR *dir = opendir(d.c_str());
     bool any = false;
@@ -1407,7 +1407,7 @@ static void saves_section(float sc) {
         }
     };
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("StarshipRecomp's save is in %s", saves_dir());
+    ImGui::TextDisabled("Pluck's save is in %s", saves_dir());
     ImGui::PopTextWrapPos();
     if (ImGui::Button("Show save folder")) {
         mkdir(saves_dir(), 0755);
@@ -1490,10 +1490,10 @@ static void saves_section(float sc) {
         ImGui::TextDisabled("%s", chosen.dir);
         ImGui::Spacing();
         if (has_own) {
-            ImGui::Text("It replaces StarshipRecomp's save - every slot in it.");
+            ImGui::Text("It replaces Pluck's save - every slot in it.");
             ImGui::TextDisabled("Yours is kept: moved aside, and listed under Import a save to go back to.");
         } else {
-            ImGui::Text("StarshipRecomp has no save yet: this becomes it.");
+            ImGui::Text("Pluck has no save yet: this becomes it.");
         }
         ImGui::Spacing();
         if (ImGui::Button("Import", ImVec2(220 * sc, 0))) {
@@ -1646,7 +1646,7 @@ static void prelaunch_tab(float sc) {
         ImGui::PushFont(g_font_menu);
         ImGui::TextColored(theme::warn, "Are you sure?");
         ImGui::PopFont();
-        ImGui::Text("This deletes StarshipRecomp's copy of the game files (%.1f GB).", gb);
+        ImGui::Text("This deletes Pluck's copy of the game files (%.1f GB).", gb);
         ImGui::TextDisabled("Saves and settings are kept. Your own game files aren't touched.");
         if (rt_dev_mode()) {  // (a source checkout: the files are the project's own extracted/)
             bool abs = !g_root.empty() && (g_root[0] == '/' || (g_root.size() > 1 && g_root[1] == ':'));
@@ -1656,7 +1656,7 @@ static void prelaunch_tab(float sc) {
         ImGui::Spacing();
         if (ImGui::Button("Delete", ImVec2(220 * sc, 0))) {
             bool ok = rt_remove_game_files(g_root.c_str());  // (runtime/paths.c: only what the extraction made)
-            set_job(ok ? "Game files deleted." : "Could not delete the game files (not in StarshipRecomp's data folder?).", !ok);
+            set_job(ok ? "Game files deleted." : "Could not delete the game files (not in Pluck's data folder?).", !ok);
             g_files_deleted = true, gb = -1;
             ImGui::CloseCurrentPopup();
         }
@@ -1694,7 +1694,7 @@ static void prelaunch_tab(float sc) {
         char msg[300];
         int st = update_state(&u, NULL, msg, sizeof msg);
         bool on = g_settings.check_updates;
-        if (ImGui::Checkbox("Check for updates when StarshipRecomp starts", &on)) {
+        if (ImGui::Checkbox("Check for updates when Pluck starts", &on)) {
             g_settings.check_updates = on;
             settings_save();
             if (on) update_check_start(false);
@@ -1703,7 +1703,7 @@ static void prelaunch_tab(float sc) {
         ImGui::PushTextWrapPos(0);
         if (st == UPD_CHECKING) ImGui::Text("Checking...");
         else if (st == UPD_AVAILABLE) ImGui::TextColored(theme::accent, "%s is out: %s", tag_label(u.tag).c_str(), u.name);
-        else if (st == UPD_NONE && u.tag[0]) ImGui::Text("StarshipRecomp is up to date (the latest is %s).", tag_label(u.tag).c_str());
+        else if (st == UPD_NONE && u.tag[0]) ImGui::Text("Pluck is up to date (the latest is %s).", tag_label(u.tag).c_str());
         else if (st == UPD_FAILED) ImGui::TextColored(theme::warn, "%s", msg);
         ImGui::PopTextWrapPos();
         if (st != UPD_CHECKING && st != UPD_DOWNLOADING && st != UPD_INSTALLING) {
@@ -1721,7 +1721,7 @@ static void prelaunch_tab(float sc) {
     ImGui::Spacing();
     heading("About");
     ImGui::PushTextWrapPos(0);
-    ImGui::Text("StarshipRecomp %s - Paper Mario: The Origami King, recompiled to run natively on this computer.",
+    ImGui::Text("Pluck %s - Paper Mario: The Origami King, recompiled to run natively on this computer.",
                 tag_label(LARECOMP_VERSION).c_str());
     ImGui::TextDisabled("Built from your own copy of the game (Nintendo Switch, v1.0.1); nothing of the game is included.");
     ImGui::PopTextWrapPos();
@@ -1817,7 +1817,7 @@ extern "C" void launcher_run(const char *root) {
     if (status.empty()) load_background(), art_load(), rt_note_copy();
     Page page = status.empty() ? MAIN : SETUP;
     if (was_package && !status.empty())
-        set_job("Game packages can't be used anymore", true, "StarshipRecomp takes the game's extracted exefs and romfs "
+        set_job("Game packages can't be used anymore", true, "Pluck takes the game's extracted exefs and romfs "
                 "folders now: choose the folder that holds them, then Set up. Your saves and settings stay.");
     if (status == FILES_INCOMPLETE) set_failure(FAIL_MISSING, incomplete);  // (not set up by itself: it'd fail the same)
     // the last setup on all processor cores was cut short (build_game_code's mark, kept until a setup starts again):
@@ -2236,22 +2236,22 @@ extern "C" void launcher_run(const char *root) {
                 };
                 bool src_pkg = !src.empty() && !is_dir(src);  // (a package chosen, not a folder)
                 std::string src_d = "The folder with your own game folders (exefs/romfs) of Paper Mario: The Origami King for "
-                                    "Nintendo Switch, version 1.0.1. The game isn't included with StarshipRecomp.";
+                                    "Nintendo Switch, version 1.0.1. The game isn't included with Pluck.";
                 std::string pkg_d = "Or your own game package (.nup) of Paper Mario: The Origami King for Nintendo Switch, "
                                     "version 1.0.1: the game files are unpacked from it.";
                 if (!src.empty()) (src_pkg ? pkg_d : src_d) += "\n\nChosen: " + src;
                 // the step that's running / its result, under the rows and in the Set up row's explanation
                 const std::string &job_line = job;
-                std::string ex_d = "Copies the game files StarshipRecomp needs and recompiles the game from them. This only "
+                std::string ex_d = "Copies the game files Pluck needs and recompiles the game from them. This only "
                                    "needs to be done once and may take a while. Your own files aren't changed.";
                 if (src.empty() && !g_earlier.empty())
-                    ex_d = "Uses the game files of your earlier copy of StarshipRecomp, in " + g_earlier + " (that copy stays "
+                    ex_d = "Uses the game files of your earlier copy of Pluck, in " + g_earlier + " (that copy stays "
                            "as it is), and brings over its saves and settings.";
                 else if (src.empty() && status == FILES_INCOMPLETE)
                     ex_d = "Choose your game files folder above first: some of the game's files are missing from "
-                           "StarshipRecomp's copy.";
+                           "Pluck's copy.";
                 else if (src.empty() && check_copied_files(g_root).empty())
-                    ex_d = "Recompiles the game for this version of StarshipRecomp. Your game files and saves stay as they are.";
+                    ex_d = "Recompiles the game for this version of Pluck. Your game files and saves stay as they are.";
                 if (!job.empty()) ex_d += "\n\n" + job + (job_hint.empty() ? "" : ".\n" + job_hint);
 
                 // the controller's cursor starts on the first row (not the X), a few frames while the window lays out
@@ -2312,14 +2312,14 @@ extern "C" void launcher_run(const char *root) {
                     }
                     files_gb = -1;  // (re-measured after a setup)
                 } else {
-                    // DELETE: frees StarshipRecomp's copy (runtime/paths.c removes only what the setup made, only inside
+                    // DELETE: frees Pluck's copy (runtime/paths.c removes only what the setup made, only inside
                     // the data root). Saves, settings and the user's own files stay.
                     if (files_gb < 0) files_gb = rt_game_files_size(g_root.c_str()) / 1e9;
                     char gb[32];
                     snprintf(gb, sizeof gb, "%.1f GB", files_gb);
                     opt_section("Game files");
                     if (!g_confirm_delete) {
-                        if (opt_action("Delete game files", gb, "Frees the space StarshipRecomp's copy of the game files takes. "
+                        if (opt_action("Delete game files", gb, "Frees the space Pluck's copy of the game files takes. "
                                        "Saves and settings are kept, and your own game files aren't touched: you can "
                                        "set the game files up again from them.", true))
                             g_confirm_delete = true;
@@ -2329,7 +2329,7 @@ extern "C" void launcher_run(const char *root) {
                             bool ok = rt_remove_game_files(g_root.c_str());
                             status = check_game_files(g_root);
                             if (ok) set_job("Game files deleted.");
-                            else set_job("Couldn't delete the game files", true, "They aren't in StarshipRecomp's data folder, "
+                            else set_job("Couldn't delete the game files", true, "They aren't in Pluck's data folder, "
                                          "so they were left alone.");
                             if (!status.empty()) bg_close(), vk_imgui_texture_free(g_bg), g_bg = 0;
                             g_confirm_delete = false, files_gb = -1;
@@ -2368,7 +2368,7 @@ extern "C" void launcher_run(const char *root) {
                     const char *title = recompiling ? (kind == SETUP_NEW ? "Recompiling the game" : "Updating the game")
                                         : kind == SETUP_EARLIER ? "Bringing over your game files" : "Setting up the game files";
                     const char *notes[] = {
-                        !recompiling ? "From your earlier copy of StarshipRecomp, which stays as it is."
+                        !recompiling ? "From your earlier copy of Pluck, which stays as it is."
                         : kind == SETUP_NEW ? "This only needs to be done once and may take a while."
                                             : "Once for this version; it may take a while. Your game files and saves stay."};
                     char line[200];
@@ -2416,7 +2416,7 @@ extern "C" void launcher_run(const char *root) {
                 ImGui::GetWindowDrawList()->AddText(ImVec2(ImGui::GetWindowPos().x + 20 * s, ImGui::GetWindowPos().y + 16 * s),
                                                     IM_COL32(255, 255, 255, 255), b ? b + 1 : f);
             }
-            {  // StarshipRecomp and the build (lower right), on the shadow banner from the right
+            {  // Pluck and the build (lower right), on the shadow banner from the right
                 ImDrawList *dl = ImGui::GetWindowDrawList();
                 ImFont *font = ImGui::GetFont();
                 float fs = ImGui::GetFontSize(), right = ImGui::GetWindowPos().x + ds.x - side_w - 50 * s;
@@ -2428,7 +2428,7 @@ extern "C" void launcher_run(const char *root) {
                 float vs = fs * 1.4f, y = ImGui::GetWindowPos().y + ds.y - 134 * s;
                 ImVec2 vsz = font->CalcTextSizeA(vs, FLT_MAX, 0, ver.c_str());
                 text(ImVec2(right - vsz.x, y), vs, IM_COL32(255, 255, 255, 255), ver.c_str());
-                const char *name = "StarshipRecomp";
+                const char *name = "Pluck";
                 ImVec2 nsz = font->CalcTextSizeA(fs, FLT_MAX, 0, name);
                 text(ImVec2(right - nsz.x, y + vsz.y + 2 * s), fs, theme::u32(theme::accent), name);
             }

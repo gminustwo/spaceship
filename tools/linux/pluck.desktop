@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=StarshipRecomp
+Name=Pluck
 Comment=Paper Mario: The Origami King, recompiled (bring your own game files)
-Exec=starshiprecomp
-Icon=starshiprecomp
+Exec=pluck
+Icon=pluck
 Categories=Game;
 Terminal=false

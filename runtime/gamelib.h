@@ -9,13 +9,13 @@
 #include "cpu.h"
 
 #if defined(_WIN32)
-#define GAMELIB_NAME "starshipgame.dll"
+#define GAMELIB_NAME "pluckgame.dll"
 #define GAMELIB_EXPORT __declspec(dllexport)
 #elif defined(__APPLE__)
-#define GAMELIB_NAME "starshipgame.dylib"
+#define GAMELIB_NAME "pluckgame.dylib"
 #define GAMELIB_EXPORT __attribute__((visibility("default")))
 #else
-#define GAMELIB_NAME "starshipgame.so"
+#define GAMELIB_NAME "pluckgame.so"
 #define GAMELIB_EXPORT __attribute__((visibility("default")))
 #endif
 
