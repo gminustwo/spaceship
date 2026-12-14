@@ -560,18 +560,16 @@ static void tab_display(void) {
                "GAME the game's world update, RENDER the game's drawing and Pluck's translation of it (the "
                "CPU), GPU the graphics card's work. The largest is what holds the frame rate back - a frame at 60 "
                "fps has 16.7 ms.");
-    if (NVN_GAME) {  // (runtime/hle/game.c game_frame_rate, rt_mod MOD_FPS60 / MOD_FPS_FREE: tools/patches.py VARIANTS)
+    {   // (runtime/hle/gvk_frames.c)
         static const char *const rates[] = {"30 (original)", "60", "90", "120", "144"};
         static const int fps[] = {30, 60, 90, 120, 144};
         int i = 0;
         for (int k = 0; k < 5; k++) if (g_settings.frame_rate == fps[k]) i = k;
-        if (opt_choice("Frame rate", &i, rates, 5, 0,
-                       "30: the game's own frame rate.\n\n60: the game itself runs at 60 frames a second, at its "
-                       "normal speed - smoother movement, camera and animations.\n\n90, 120, 144: as many frames a "
-                       "second, each stepping the game by the time it took (for a display that fast; V-Sync off or a "
-                       "display of that refresh rate). Applies at once.\n\nWork in progress above 30: movement, the "
-                       "camera, animations and text keep their speed, but some of the game's own timers count frames "
-                       "and run faster - the button hints come back sooner when Mario stands still.", false))
+        if (opt_choice("Frame rate", &i, rates, 5, 1,
+                       "30: only the frames the game draws itself.\n\n60, 90, 120, 144: the pictures in between as well - "
+                       "the camera, the Pikmin and everything else move that much more smoothly, on a display that fast. "
+                       "The game itself goes on exactly as it was made: nothing in it runs faster or plays differently. "
+                       "What you see is up to a thirtieth of a second later than at 30. Applies at once.", false))
             g_settings.frame_rate = fps[i];
     }
     // (runtime/nvn/vulkan/device.c present_mode; the swapchain is remade on a change)

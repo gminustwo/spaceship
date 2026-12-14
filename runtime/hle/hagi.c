@@ -22,6 +22,13 @@ bool widescreen_allowed(void);  // game.c
 static int factor_wanted(void) {
     static int env = -1;  // (test) LARECOMP_UPSCALE=<n>: that factor
     if (env < 0) env = getenv("LARECOMP_UPSCALE") ? atoi(getenv("LARECOMP_UPSCALE")) : 0;
+    {   // (test) LARECOMP_UPSCALE_AT=<game frame>:<n>: that factor from there on
+        static long at = -1;
+        static int to;
+        if (at < 0) { at = 0; if (getenv("LARECOMP_UPSCALE_AT")) sscanf(getenv("LARECOMP_UPSCALE_AT"), "%ld:%d", &at, &to); }
+        extern uint64_t renderer_present_count(void);
+        if (at && (long)renderer_present_count() >= at) return to;
+    }
     if (env > 0) return env;
     if (g_settings.res_mode == RES_FIXED) {
         int k = (g_settings.res_lines + 180) / 360;
@@ -47,6 +54,8 @@ static int efb_factor(void) {
 }
 uint32_t rt_hagi_efb_width(void) { return (uint32_t)efb_factor() * 640; }
 uint32_t rt_hagi_efb_height(void) { return (uint32_t)efb_factor() * 528; }
+uint32_t rt_hagi_most_width(void) { return (uint32_t)efb_factor() * 640; }
+uint32_t rt_hagi_most_height(void) { return (uint32_t)efb_factor() * 360; }
 uint32_t rt_float_bits(uint32_t v) {
     float f = (float)v;
     uint32_t b;

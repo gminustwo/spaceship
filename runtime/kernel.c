@@ -1095,7 +1095,8 @@ static void *stall_watch(void *arg) {
         plat_sleep_until_ns(plat_now_ns() + 1000000000ull);
         uint64_t n = renderer_present_count(), now = plat_now_ns();
         extern bool g_debug_frame;  // (a debug frame, saving its passes, takes longer)
-        if (n != last || g_debug_frame) { last = n; since = now; dumped = false; continue; }
+        extern int g_start_screen;  // (it shows frames of its own, not counted here)
+        if (n != last || g_debug_frame || g_start_screen) { last = n; since = now; dumped = false; continue; }
         if (!dumped && last > 0 && now - since > (uint64_t)(secs * 1e9)) {
             LOG("[hang] no frame presented for %.0f s (frame %llu): guest threads\n", secs, (unsigned long long)last);
             dump_threads();
