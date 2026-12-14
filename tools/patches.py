@@ -30,11 +30,86 @@ def before(call):
     return lambda gen, a: f'{{ extern void {call}(Cpu *); {call}(c); }} ' + own(gen, a)
 
 
+def word(gen, a, want):
+    """Checks the instruction there is the one a patch was written for."""
+    assert gen.word(a) == want, f'{a:#x}: {gen.word(a):#x}, not {want:#x}'
+
+
+def hagi_patches(resize, init_w, init_h, factor, efb_h, efb_clear, efb_frame, cap_init, cap_set, ctor, clamp):
+    """Hagi's output size and render factor, from runtime/hle/hagi.c instead of 1920 x 1080 and hagi.config's.
+
+    resize: each place it compares the size it has (x19 / x20 + 0x568, 0x56c) with a docked Switch's and keeps what it
+    should be at + 0x570 (the dock handler, each frame): `mov x8, #1920`, `movk x8, #1080, lsl #32`, `str x8, [..]`,
+    `ldr w8, [.., #0x568]`, `cmp w8, #1920`, `b.ne`, `ldr w8, [.., #0x56c]`, `cmp w8, #1080`. x9 is free there.
+    init_w, init_h: `mov w4, #1920` and `mov w5, #1080` for the first swapchain. factor: `ldr w0, [x0, #8]`, the
+    config's Upscale as it's read. efb_h: `mov w3, #1584` and, 8 on, `mov w2, #1920`, the frame buffer as it's made (once).
+    efb_clear: the same size as floats (w8 each: a viewport) and as integers (w4, w5: a scissor) where all of it is
+    cleared. efb_frame: `mov w2, #1584` and `mov w1, #1920`, its framebuffer's size.
+    cap_init, cap_set: `cmp w8, #3` and `cmp w1, #3`, the factor held to at most 3 at the start and as it's set: 16.
+    ctor: `mov x9, #1920` and `movk x9, #1080, lsl #32`, the window's size before any. clamp: `cmp w8, #1920` and, 0x1c
+    on, `cmp w9, #1080`, a new size held to that: 32768."""
+    ext = ('extern uint32_t rt_hagi_width(void), rt_hagi_height(void), rt_hagi_upscale(uint32_t), rt_hagi_efb_width(void), '
+           'rt_hagi_efb_height(void), rt_float_bits(uint32_t);')
+    p = {}
+
+    def at(a, want, f):
+        def patch(gen, b):
+            word(gen, b, want)
+            return f(gen, b)
+        p[a] = patch
+    cmp89 = lambda gen, a: gen.lifter.lift(0x6b09011f, a).code  # cmp w8, w9
+    for a in resize:
+        at(a, 0xd280f008, lambda gen, b: '{ %s c->x[8] = (uint64_t)rt_hagi_height() << 32 | rt_hagi_width(); }' % ext)
+        at(a + 4, 0xf2c08708, lambda gen, b: ';')
+        p[a + 12] = lambda gen, b: own(gen, b) + ' { %s c->x[9] = rt_hagi_width(); }' % ext
+        at(a + 16, 0x711e011f, cmp89)
+        p[a + 24] = lambda gen, b: own(gen, b) + ' { %s c->x[9] = rt_hagi_height(); }' % ext
+        at(a + 28, 0x7110e11f, cmp89)
+    at(init_w, 0x5280f004, lambda gen, b: '{ %s c->x[4] = rt_hagi_width(); }' % ext)
+    at(init_h, 0x52808705, lambda gen, b: '{ %s c->x[5] = rt_hagi_height(); }' % ext)
+    for a, want, r, f in ((efb_h, 0x5280c603, 3, 'rt_hagi_efb_height()'), (efb_h + 8, 0x5280f002, 2, 'rt_hagi_efb_width()'),
+                          (efb_clear, 0x52a89e08, 8, 'rt_float_bits(rt_hagi_efb_width())'),
+                          (efb_clear + 8, 0x52a898c8, 8, 'rt_float_bits(rt_hagi_efb_height())'),
+                          (efb_clear + 0x2c, 0x5280f004, 4, 'rt_hagi_efb_width()'),
+                          (efb_clear + 0x30, 0x5280c605, 5, 'rt_hagi_efb_height()'),
+                          (efb_frame, 0x5280c602, 2, 'rt_hagi_efb_height()'), (efb_frame + 4, 0x5280f001, 1, 'rt_hagi_efb_width()')):
+        at(a, want, lambda gen, b, r=r, f=f: '{ %s c->x[%d] = %s; }' % (ext, r, f))
+    at(ctor, 0xd280f009, lambda gen, b: '{ %s c->x[9] = (uint64_t)rt_hagi_height() << 32 | rt_hagi_width(); }' % ext)
+    at(ctor + 4, 0xf2c08709, lambda gen, b: ';')
+    at(clamp, 0x711e011f, lambda gen, b: gen.lifter.lift(0x7140211f, b).code)
+    at(clamp + 0x1c, 0x7110e13f, lambda gen, b: gen.lifter.lift(0x7140213f, b).code)
+    at(cap_init, 0x71000d1f, lambda gen, b: gen.lifter.lift(0x7100411f, b).code)
+    at(cap_set, 0x71000c3f, lambda gen, b: gen.lifter.lift(0x7100403f, b).code)
+    at(factor, 0xb9400800, lambda gen, b: own(gen, b) + ' { %s c->x[0] = rt_hagi_upscale((uint32_t)c->x[0]); }' % ext)
+    return p
+
+
+def wide(gen, b):
+    """The sides of what the camera sees, as the games work out what's in view: s0, set by the instruction at b, is how
+    far out they are for the picture's height. Further in a wider window (runtime/hle/gvk_wide.c)."""
+    return own(gen, b) + ' { extern void rt_wide_aspect(Cpu *); rt_wide_aspect(c); }'
+
+
 # Hagi's assertion reporter (file or expression, ..., a printf format and its arguments), at its first instruction: what
 # it's given goes in the log (runtime/hle/game.c rt_hagi_assert). The same code in both games.
 GAMES = {
-    PIKMIN1_110: dict(patches={0x70001ba120: before('rt_hagi_assert')}, variants={}, light=set()),
-    PIKMIN2_110: dict(patches={0x70002a6ae0: before('rt_hagi_assert')}, variants={}, light=set()),
+    PIKMIN1_110: dict(patches={0x70001ba120: before('rt_hagi_assert'),
+                               0x70000293b0: wide,  # CullFrustum::update: the aspect ratio for the side planes
+                               # (the HUD's side pieces: runtime/hle/wide_hud.c)
+                               0x7000108e0c: before('rt_hud_load1'),  # P2DScreen::set
+                               0x700010918c: before('rt_hud_draw1'),  # P2DScreen::draw
+                               # P2DPane::draw: not what's parked beside the 16:9 picture, which a wider one would show
+                               0x7000106aa8: lambda gen, a: '{ extern int rt_pane_off(Cpu *); if (rt_pane_off(c)) return; } ' + own(gen, a),
+                               **hagi_patches((0x70001cdf50, 0x70001dfa68), 0x70001ce488, 0x70001ce480, 0x70001b7c34,
+                                              0x70001bfb34, 0x70001c6bfc, 0x70002e58b0,
+                                              0x70002e5308, 0x70002e6208, 0x70002d8534, 0x7000156b50)}, variants={}, light=set()),
+    PIKMIN2_110: dict(patches={0x70002a6ae0: before('rt_hagi_assert'),
+                               0x7000133794: wide,  # CullFrustum::updatePlanes: aspect ratio x tan(half the angle)
+                               0x700013e6a8: before('rt_hud_load2'),  # BloGroup::addBlo
+                               0x700043dea8: before('rt_hud_draw2'),  # J2DScreen::draw
+                               **hagi_patches((0x70002b2ed0, 0x70002c4f48), 0x70002b3408, 0x70002b3400, 0x70002c503c,
+                                              0x700029f554, 0x70002ab7ec, 0x70004b0dd0,
+                                              0x70004b0828, 0x70004b1728, 0x70004a3284, 0x700023c440)}, variants={}, light=set()),
 }
 
 

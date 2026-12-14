@@ -147,8 +147,9 @@ float rt_gun_view_scale(void) { return 1.0f; }
 uint64_t game_player(void) { return 0; }
 bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they need the scene's depth and motion)
 
-// The picture's shape: the games draw 16:9. Wider pictures wait for the games' cameras to be found.
-bool widescreen_allowed(void) { return false; }
+// The picture's shape: wider than the games' 16:9 in a window that is, unless the Video tab says otherwise
+// (runtime/hle/gvk_wide.c)
+bool widescreen_allowed(void) { return !title_now()->nvn && g_settings.aspect == ASPECT_UNLOCKED; }
 
 // The NVN renderer's questions about the game's 2D (runtime/nvn/vulkan/exec.c): these games draw with Vulkan
 // themselves (runtime/hle/gvk.c), so nothing of theirs goes through it
