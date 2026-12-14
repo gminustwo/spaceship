@@ -427,6 +427,8 @@ typedef struct {
 
 // The movies' time step, microseconds (CMovieList::Update's dt, each frame: runtime/hle/game.c rt_movie_dt)
 static _Atomic int64_t g_movie_dt = 16667;
+static _Atomic uint64_t g_picture_ns;  // when a game was last given a picture of a movie
+bool movie_on_screen(void) { return g_picture_ns && plat_now_ns() - g_picture_ns < 500000000ull; }  // (gvk_wide.c)
 void movie_clock_advance(float dt) {
     if (dt > 0 && dt < 1) g_movie_dt = (int64_t)(dt * 1e6f + 0.5f);
 }
@@ -784,7 +786,7 @@ static void dec_acquire_output(Cpu *c) {
     }
     OutReady r = d->ready[0];
     memmove(d->ready, d->ready + 1, --d->nready * sizeof *d->ready);
-    if (d->video && !(r.flags & MOVIE_EOS)) d->frames_out++;
+    if (d->video && !(r.flags & MOVIE_EOS)) d->frames_out++, g_picture_ns = plat_now_ns();
     int remaining = d->nready;
     pthread_mutex_unlock(&d->lock);
     *(int32_t *)(uintptr_t)c->x[1] = r.idx;

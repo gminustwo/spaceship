@@ -84,14 +84,29 @@ def hagi_patches(resize, init_w, init_h, factor, efb_h, efb_clear, efb_frame, ca
     return p
 
 
+def wide(gen, b):
+    """The sides of what the camera sees, as the games work out what's in view: s0, set by the instruction at b, is how
+    far out they are for the picture's height. Further in a wider window (runtime/hle/gvk_wide.c)."""
+    return own(gen, b) + ' { extern void rt_wide_aspect(Cpu *); rt_wide_aspect(c); }'
+
+
 # Hagi's assertion reporter (file or expression, ..., a printf format and its arguments), at its first instruction: what
 # it's given goes in the log (runtime/hle/game.c rt_hagi_assert). The same code in both games.
 GAMES = {
     PIKMIN1_110: dict(patches={0x70001ba120: before('rt_hagi_assert'),
+                               0x70000293b0: wide,  # CullFrustum::update: the aspect ratio for the side planes
+                               # (the HUD's side pieces: runtime/hle/wide_hud.c)
+                               0x7000108e0c: before('rt_hud_load1'),  # P2DScreen::set
+                               0x700010918c: before('rt_hud_draw1'),  # P2DScreen::draw
+                               # P2DPane::draw: not what's parked beside the 16:9 picture, which a wider one would show
+                               0x7000106aa8: lambda gen, a: '{ extern int rt_pane_off(Cpu *); if (rt_pane_off(c)) return; } ' + own(gen, a),
                                **hagi_patches((0x70001cdf50, 0x70001dfa68), 0x70001ce488, 0x70001ce480, 0x70001b7c34,
                                               0x70001bfb34, 0x70001c6bfc, 0x70002e58b0,
                                               0x70002e5308, 0x70002e6208, 0x70002d8534, 0x7000156b50)}, variants={}, light=set()),
     PIKMIN2_110: dict(patches={0x70002a6ae0: before('rt_hagi_assert'),
+                               0x7000133794: wide,  # CullFrustum::updatePlanes: aspect ratio x tan(half the angle)
+                               0x700013e6a8: before('rt_hud_load2'),  # BloGroup::addBlo
+                               0x700043dea8: before('rt_hud_draw2'),  # J2DScreen::draw
                                **hagi_patches((0x70002b2ed0, 0x70002c4f48), 0x70002b3408, 0x70002b3400, 0x70002c503c,
                                               0x700029f554, 0x70002ab7ec, 0x70004b0dd0,
                                               0x70004b0828, 0x70004b1728, 0x70004a3284, 0x700023c440)}, variants={}, light=set()),

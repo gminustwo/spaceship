@@ -513,12 +513,20 @@ static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
     opt_section("Display");
-    if (NVN_GAME) {  // (runtime/hle/game.c widescreen_allowed / rt_cam_aspect; the renderers' output_scale reshape)
+    {   // (runtime/hle/game.c widescreen_allowed; runtime/hle/gvk_wide.c)
         const char *aspects[] = {"Unlocked", "Original 16:9"};
         opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
                    "Unlocked: a window wider than 16:9 - an ultrawide screen, 21:9 or 32:9 - shows more of the world "
                    "to the sides instead of black bars. The HUD, menus and text keep their shape in the middle 16:9. "
                    "Original 16:9: the game's own framing, with bars.");
+    }
+    if (!NVN_GAME) {  // (runtime/hle/wide_hud.c)
+        const char *places[] = {"Screen edges", "21:9", "Middle 16:9"};
+        opt_choice("HUD position", &g_settings.hud, places, 3, HUD_EDGES,
+                   "On a screen wider than 16:9: where the HUD's side pieces go - the captains and sprays on the left, the "
+                   "Pikmin counters, the day and the treasure sensor on the right. Screen edges: out to the sides of the "
+                   "screen. 21:9: as far as a 21:9 screen's edges - on a 32:9 screen, nearer the middle. Middle 16:9: "
+                   "where the game puts them.");
     }
     if (PRIME_OPTIONS) {  // (Prime's HUD, pause screen and crosshair hooks)
         {   // (runtime/nvn/vulkan/exec.c hud_side)

@@ -18,6 +18,7 @@
 const int g_hagi_lines[HAGI_RES] = {1080, 1440, 2160, 2880, 4320};
 const char *const g_hagi_names[HAGI_RES] = {"1080p (Switch)", "1440p", "4K", "5K (2880p)", "8K"};
 
+bool widescreen_allowed(void);  // game.c
 static int factor_wanted(void) {
     static int env = -1;  // (test) LARECOMP_UPSCALE=<n>: that factor
     if (env < 0) env = getenv("LARECOMP_UPSCALE") ? atoi(getenv("LARECOMP_UPSCALE")) : 0;
@@ -26,8 +27,9 @@ static int factor_wanted(void) {
         int k = (g_settings.res_lines + 180) / 360;
         return k < 2 ? 2 : k > 12 ? 12 : k;
     }
-    // Match display: the first size at least as large as the picture is on the screen
-    double w = g_vk.sc_extent.width, h = g_vk.sc_extent.height, pic = fmin(w, h * 16 / 9);
+    // Match display: the first size at least as large as the picture is on the screen (the whole width where it's wider
+    // than 16:9: gvk_wide.c)
+    double w = g_vk.sc_extent.width, h = g_vk.sc_extent.height, pic = widescreen_allowed() ? w : fmin(w, h * 16 / 9);
     int k = pic > 0 ? (int)ceil(pic / 640 - 0.02) : 3;
     return k < 2 ? 2 : k > 8 ? 8 : k;
 }
