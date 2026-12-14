@@ -40,6 +40,10 @@ struct KThread {
     // in-place reboot (kernel_stop_threads): thread_main's setjmp point, where the thread unwinds to and ends
     jmp_buf unwind;
     bool started, finished;
+    volatile uint32_t waits;  // how often it went to sleep so far (first_run)
+    bool debut;               // it hasn't run yet: whoever lets it go on gives way to it once
+    int base;                 // its priority apart from a stretch at the top one (core_take); 0: never at it
+    _Atomic int running;      // it's in the game's code, not asleep or in the runtime's
     KThread *anext;        // every thread of this boot (g_klock)
     uint64_t last_fn, last_fn_lr;  // (debug, with the function profiler on: the last guest function entered)
 };
@@ -66,5 +70,7 @@ uint32_t kernel_new_handle(KObject *o);
 void kernel_signal(KObject *o);  // caller holds g_klock
 KEvent *kernel_create_event_pair(uint32_t *writable, uint32_t *readable);
 KThread *kernel_current_thread(void);
+void kernel_host(bool in);  // the current thread goes into the runtime's code, or back into the game's (core_gate)
+void kernel_waiting(void);  // the current thread does what would put it to sleep on the Switch (kernel.c first_run)
 uint64_t kernel_heap_size(void);  // bytes from HEAP_BASE set by SetHeapSize
 extern uint64_t g_system_resource_size;  // main.npdm's (GetInfo 16; runtime/main.c sets it)

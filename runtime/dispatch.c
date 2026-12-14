@@ -135,13 +135,23 @@ GuestFn dispatch_lookup(uint64_t addr) {
 #define DCACHE 4096
 static __thread struct { uint64_t addr; GuestFn fn; } dcache[DCACHE];
 
+// The runtime's functions: what they do is nothing the game's other threads have to be kept from (runtime/kernel.c, "one core")
+void kernel_host(bool in);
+static __thread GuestFn t_hle;
+static void hle_call(Cpu *c) {
+    GuestFn fn = t_hle;
+    kernel_host(true);
+    fn(c);
+    kernel_host(false);
+}
+
 static GuestFn dispatch_slow(Cpu *c) {
     uint64_t pc = c->pc;
     if (pc >= HLE_BASE && pc < HLE_BASE + HLE_SIZE) {
         rt_unwind_point();  // (HLE calls aren't cached below, so every one passes here: a reboot's safe point)
         int i = (int)((pc - HLE_BASE) / 16);
         if (i < hle_count) {
-            if (hle_slots[i].fn) return hle_slots[i].fn;
+            if (hle_slots[i].fn) { t_hle = hle_slots[i].fn; return hle_call; }
             unimpl_pc = pc;
             return hle_unimplemented;
         }
