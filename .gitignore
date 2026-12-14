@@ -14,7 +14,7 @@ save/
 /mods/
 /user/
 /logs/
-/pluck.ini
+/liftoff.ini
 /build_*.log
 # tools and Python environments (machine-specific)
 tools/venv/

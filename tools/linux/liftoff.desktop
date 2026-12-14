@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Pluck
+Name=Liftoff
 Comment=Pikmin 1 and 2, recompiled (bring your own game files)
-Exec=pluck
-Icon=pluck
+Exec=liftoff
+Icon=liftoff
 Categories=Game;
 Terminal=false

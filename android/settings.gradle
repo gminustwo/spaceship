@@ -1,9 +1,9 @@
-// Pluck for Android (arm64-v8a): the APK around the runtime (libmain.so) - tools/android/apk.sh builds it
+// Liftoff for Android (arm64-v8a): the APK around the runtime (libmain.so) - tools/android/apk.sh builds it
 pluginManagement {
     repositories { google(); mavenCentral(); gradlePluginPortal() }
 }
 dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
-rootProject.name = 'Pluck'
+rootProject.name = 'Liftoff'
 include ':app'
