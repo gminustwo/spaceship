@@ -33,6 +33,7 @@
 #include "../nvn/renderer.h"
 #include "../title.h"
 #include "gvk_frames.h"
+#include "gvk_pack.h"
 #include "gvk_wide.h"
 #include "gvk_world.h"
 #include "hagi.h"
@@ -333,34 +334,36 @@ HLE_FUNC("vkCreateImageView", gvk_create_image_view) {
     if (!r && g_sc && among(g_sc->image, MAX_SC_IMAGES, (uint64_t)ci.image)) into(g_sc->view, 2 * MAX_SC_IMAGES, *ARG(uint64_t *, 3));
     RET(r);
 }
-HLE_FUNC("vkDestroyImageView", gvk_vkDestroyImageView) { fr_object_gone(); obj_gone(O_VIEW, c->x[1]); c->x[2] = 0; CALL8(vkDestroyImageView); }
+HLE_FUNC("vkDestroyImageView", gvk_vkDestroyImageView) { pack_view_gone((VkImageView)c->x[1]); fr_object_gone(); obj_gone(O_VIEW, c->x[1]); c->x[2] = 0; CALL8(vkDestroyImageView); }
 // Texture filtering (Advanced tab, live): each of the games' samplers has a twin with anisotropic filtering, which goes
 // into the descriptors in its place (sampler_now). Not those that take the nearest pixel: they mean to.
 // The twin also leaves out what Hagi adds to the mip level (hagi.config's ForceNativeMipmap): log2 of its factor, so a
 // picture six times as sharp shows textures as blurred as the GameCube's at any distance.
-typedef struct Sampler { struct Sampler *next; VkSampler game, own; int aniso; float blur; VkSamplerCreateInfo ci; } Sampler;
+// A texture pack's picture has a second twin (pack): its mipmaps are its own, for all its sizes, whatever the game's had.
+typedef struct Sampler { struct Sampler *next; VkSampler game, own[2]; int aniso[2]; float blur; VkSamplerCreateInfo ci; } Sampler;
 static Sampler *g_samplers[256];
 static pthread_mutex_t g_sampler_lock = PTHREAD_MUTEX_INITIALIZER;
 static Sampler **sampler_slot(VkSampler s) { return &g_samplers[obj_slot((uint64_t)s) & 255]; }
 int vk_aniso_setting(void);  // runtime/nvn/vulkan/textures.c
 
-static VkSampler sampler_now(VkSampler game) {
+static VkSampler sampler_now(VkSampler game, bool pack) {
     if (!game) return game;
     int a = vk_aniso_setting();
     VkSampler use = game;
     pthread_mutex_lock(&g_sampler_lock);
     for (Sampler *s = *sampler_slot(game); s; s = s->next) {
         if (s->game != game) continue;
-        if (s->aniso != a && s->ci.minFilter == VK_FILTER_LINEAR && s->ci.magFilter == VK_FILTER_LINEAR) {
+        if (s->aniso[pack] != a + 1 && s->ci.minFilter == VK_FILTER_LINEAR && s->ci.magFilter == VK_FILTER_LINEAR) {
             VkSamplerCreateInfo ci = s->ci;
             ci.anisotropyEnable = a > 1;
             ci.maxAnisotropy = ci.anisotropyEnable ? (a < (int)g_vk.props.limits.maxSamplerAnisotropy ? a : g_vk.props.limits.maxSamplerAnisotropy) : 1;
             ci.mipLodBias -= s->blur;
+            if (pack) ci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR, ci.minLod = 0, ci.maxLod = VK_LOD_CLAMP_NONE;
             VkSampler own = VK_NULL_HANDLE;
-            if (ci.anisotropyEnable && vkCreateSampler(g_vk.dev, &ci, NULL, &own) == VK_SUCCESS) obj_made(O_SAMPLER, (uint64_t)own);
-            s->own = own, s->aniso = a;  // (the old twin stays for frames under way; freed with the rest)
+            if ((ci.anisotropyEnable || pack) && vkCreateSampler(g_vk.dev, &ci, NULL, &own) == VK_SUCCESS) obj_made(O_SAMPLER, (uint64_t)own);
+            s->own[pack] = own, s->aniso[pack] = a + 1;  // (the old twin stays for frames under way; freed with the rest)
         }
-        if (s->own) use = s->own;
+        if (s->own[pack]) use = s->own[pack];
         break;
     }
     pthread_mutex_unlock(&g_sampler_lock);
@@ -386,20 +389,20 @@ HLE_FUNC("vkCreateSampler", gvk_create_sampler) {
     RET(r);
 }
 HLE_FUNC("vkDestroySampler", gvk_destroy_sampler) {
-    VkSampler g = (VkSampler)c->x[1], own = VK_NULL_HANDLE;
+    VkSampler g = (VkSampler)c->x[1], own[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
     pthread_mutex_lock(&g_sampler_lock);
     for (Sampler **p = sampler_slot(g); *p; p = &(*p)->next)
         if ((*p)->game == g) {
             Sampler *s = *p;
-            own = s->own, *p = s->next;
+            memcpy(own, s->own, sizeof own), *p = s->next;
             free(s);
             break;
         }
     pthread_mutex_unlock(&g_sampler_lock);
     fr_object_gone();
-    obj_gone(O_SAMPLER, (uint64_t)g), obj_gone(O_SAMPLER, (uint64_t)own);
+    obj_gone(O_SAMPLER, (uint64_t)g);
     vkDestroySampler(g_vk.dev, g, NULL);
-    vkDestroySampler(g_vk.dev, own, NULL);
+    for (int i = 0; i < 2; i++) if (own[i]) obj_gone(O_SAMPLER, (uint64_t)own[i]), vkDestroySampler(g_vk.dev, own[i], NULL);
 }
 
 // ------------------------------------------------------------------ shaders, pipelines, descriptors
@@ -491,7 +494,7 @@ HLE_FUNC("vkUpdateDescriptorSets", gvk_update_descriptor_sets) {
         for (uint32_t k = 0; k < w[i].descriptorCount; k++) {
             ii[ni] = in[i].pImageInfo[k];
             if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER) ii[ni].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
-            if (w[i].descriptorType <= VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) ii[ni].sampler = sampler_now(ii[ni].sampler);
+            if (w[i].descriptorType <= VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) ii[ni].sampler = sampler_now(ii[ni].sampler, pack_view(ii[ni].imageView));
             ni++;
         }
     }

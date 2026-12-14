@@ -259,6 +259,11 @@ out:
     return ok;
 }
 
+bool texmods_load_file(ModImage *m, const char *path) {
+    size_t n = strlen(path);
+    return n > 4 && (path[n - 3] | 0x20) == 'd' ? load_dds(m, path) : load_png(m, path);
+}
+
 static void *loader(void *arg) {
     (void)arg;
     for (;;) {
@@ -270,9 +275,7 @@ static void *loader(void *arg) {
         pthread_mutex_unlock(&q_lock);
         ModImage *m = j->m;
         uint64_t t0 = SDL_GetTicksNS();
-        size_t pl = strlen(j->path);
-        bool dds = pl > 4 && (j->path[pl - 3] | 0x20) == 'd';
-        bool ok = atomic_load(&m->state) == 0 && (dds ? load_dds(m, j->path) : load_png(m, j->path));
+        bool ok = atomic_load(&m->state) == 0 && texmods_load_file(m, j->path);
         if (ok) LOG("[mods] loaded %s: %ux%u, %u levels (%.0f ms)\n", j->path, m->w, m->h, m->levels, (SDL_GetTicksNS() - t0) / 1e6);
         int want = 0;
         if (!atomic_compare_exchange_strong(&m->state, &want, ok ? 1 : 2)) {  // (let go meanwhile: ours to free)

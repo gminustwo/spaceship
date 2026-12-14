@@ -22,6 +22,13 @@ when it's ready to play, in buds when its game code needs building again, in lea
 
 Saves are in `user/<game>/save`, settings in `user/liftoff.ini`.
 
+## Texture packs
+
+Pikmin 1 and 2 still draw the GameCube's textures, so packs made for the GameCube and Wii games in Dolphin work: put the
+pack's folder in `mods/` (PNG or DDS, named `tex1_...`). The Mods tab turns them on and off, can load a pack ahead of time,
+and *Dump textures* saves what the game draws to `dump/<game>/` under the names a pack uses. Where the games come with a
+sharper picture of their own, a pack's is drawn instead.
+
 ## How it works
 
 - `tools/gen.py` turns each game's ARM64 code into C; `tools/patches.py` has the few instructions changed, by game.

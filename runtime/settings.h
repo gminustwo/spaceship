@@ -125,6 +125,7 @@ typedef struct {
     bool preload_shaders;  // the start screen builds every shader recorded so far before PLAY (runtime/nvn/vulkan/exec.c
                            // vk_preload_start): nothing seen before pops in when it's first drawn in a session
     bool texture_mods;   // the game's textures replaced by the files in mods/ (runtime/nvn/vulkan/texmods.c), from start
+    bool texture_prefetch;  // texture packs (runtime/hle/gvk_pack.c): all of it loaded at the start, not as it's needed
     bool dump_textures;  // each texture the game loads written to dump/textures/, named for mods/ (texmods.c)
     char mods_order[2048];     // emulator mods (runtime/mods.c): their folder names, highest priority first, '|' between
     char mods_disabled[2048];  // ... and those switched off, '|' between (a mod in neither: on, below the ordered ones)
