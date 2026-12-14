@@ -1,4 +1,4 @@
-// What Pluck changes in Nintendo's Hagi library (runtime/hle/hagi.c): the size Pikmin 1 and 2 draw at
+// What Liftoff changes in Nintendo's Hagi library (runtime/hle/hagi.c): the size Pikmin 1 and 2 draw at
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

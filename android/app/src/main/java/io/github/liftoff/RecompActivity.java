@@ -1,4 +1,4 @@
-package io.github.pluck;
+package io.github.liftoff;
 
 import org.libsdl.app.SDLActivity;
 

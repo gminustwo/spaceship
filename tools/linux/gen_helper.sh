@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/linux/gen_helper.sh <x86_64|aarch64> (inside the build container of that arch, tools/linux/appimage.sh): the
-# game code generator frozen by PyInstaller (tools/pluckgen.spec, as `make gen-helper`) with Ubuntu 22.04's Python
-# 3.12, into build/linux/<arch>/helper/pluckgen.
+# game code generator frozen by PyInstaller (tools/liftoffgen.spec, as `make gen-helper`) with Ubuntu 22.04's Python
+# 3.12, into build/linux/<arch>/helper/liftoffgen.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 L=$PWD/build/linux/$1
@@ -13,5 +13,5 @@ if [ ! -f "$V/.ok" ]; then
     touch "$V/.ok"
 fi
 "$V/bin/python" -m PyInstaller --noconfirm --clean --log-level WARN --distpath "$L/helper" --workpath "$L/pyinstaller" \
-    tools/pluckgen.spec
-du -sh "$L/helper/pluckgen"
+    tools/liftoffgen.spec
+du -sh "$L/helper/liftoffgen"

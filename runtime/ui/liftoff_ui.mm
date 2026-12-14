@@ -1,8 +1,8 @@
-// The start screen's pictures (pluck_ui.h). The flowers, leaves, buds and bubbles are painted here, once, into
+// The start screen's pictures (liftoff_ui.h). The flowers, leaves, buds and bubbles are painted here, once, into
 // textures; only the grounds are the games': a picture of each one's title screen, read from the player's own files
 // (romfs data/texture_replace/*.har + .hix - PNGs one after another, and an index by the hash of the texture each
-// stands in for). Nothing of the games ships with Pluck.
-#include "pluck_ui.h"
+// stands in for). Nothing of the games ships with Liftoff.
+#include "liftoff_ui.h"
 
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -22,7 +22,7 @@ uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // runtime/nvn/
 void vk_imgui_texture_free(uint64_t id);
 }
 
-namespace pluck {
+namespace liftoff {
 static const float PI = 3.14159265f;
 static float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static float step01(float a, float b, float x) { x = clamp01((x - a) / (b - a)); return x * x * (3 - 2 * x); }
@@ -164,21 +164,11 @@ static void add(Line &l, const Line &more) { l.insert(l.end(), more.begin(), mor
 static std::vector<Line> strokes(char ch, float *w) {
     std::vector<Line> s;
     switch (ch) {
-    case 'P': {
-        Line b = {{0, 0}, {0.30f, 0}};
-        add(b, arc(0.32f, 0.275f, 0.29f, 0.275f, -90, 90)), b.push_back({0.0f, 0.55f});
-        s = {{{0, 1}, {0, 0}}, b}, *w = 0.61f;
-        break;
-    }
     case 'L': s = {{{0, 0}, {0, 1}, {0.50f, 1}}}, *w = 0.50f; break;
-    case 'U': {
-        Line b = {{0, 0}, {0, 0.66f}};
-        add(b, arc(0.32f, 0.67f, 0.32f, 0.33f, 180, 0)), b.push_back({0.64f, 0});
-        s = {b}, *w = 0.64f;
-        break;
-    }
-    case 'C': s = {arc(0.42f, 0.5f, 0.42f, 0.5f, -48, -312)}, *w = 0.71f; break;
-    case 'K': s = {{{0, 0}, {0, 1}}, {{0.58f, 0}, {0.05f, 0.56f}}, {{0.24f, 0.42f}, {0.62f, 1}}}, *w = 0.62f; break;
+    case 'I': s = {{{0.04f, 0}, {0.04f, 1}}}, *w = 0.12f; break;
+    case 'F': s = {{{0.50f, 0}, {0, 0}, {0, 1}}, {{0.13f, 0.48f}, {0.42f, 0.48f}}}, *w = 0.50f; break;
+    case 'T': s = {{{0, 0}, {0.64f, 0}}, {{0.32f, 0.13f}, {0.32f, 1}}}, *w = 0.64f; break;
+    case 'O': s = {arc(0.40f, 0.5f, 0.40f, 0.5f, -90, 262)}, *w = 0.80f; break;
     case '1': s = {{{0.23f, 0}, {0.23f, 1}}, {{0.02f, 0.17f}, {0.13f, 0.08f}}, {{0, 1}, {0.46f, 1}}}, *w = 0.46f; break;
     case '2': {
         Line b = arc(0.30f, 0.29f, 0.30f, 0.29f, -165, 38);
@@ -266,7 +256,7 @@ static void draw_word(ImDrawList *dl, const Word &w, ImVec2 c, float h, Stage st
 }
 
 float logo(ImDrawList *dl, ImVec2 c, float h) {
-    static const Word w = plant("PLUCK", 0.33f, 0.066f, 0.062f, 0.100f);
+    static const Word w = plant("LIFTOFF", 0.33f, 0.066f, 0.062f, 0.100f);
     sprite(dl, T_DOT, c, h * 2.6f, 0, rgba(0, 0, 0, 0.30f));  // (the ground a little darker behind it)
     draw_word(dl, w, c, h, FLOWER, ImVec4(1, 1, 1, 1), 0.15f, 1.0f, 1);
     return w.w * h;
@@ -294,7 +284,7 @@ void bubble(ImDrawList *dl, ImVec2 c, float r, int title, Stage stage, float lit
 }
 
 // ------------------------------------------------------------------ the ground
-// Pluck 1: the leaves around Pikmin 1's title; Pluck 2: the maple leaves of Pikmin 2's
+// Liftoff 1: the leaves around Pikmin 1's title; Liftoff 2: the maple leaves of Pikmin 2's
 static const struct { const char *file; uint64_t hash; ImVec4 uv; } k_ground[TITLE_COUNT] = {  // (TITLE_PIKMIN1, 2)
     {"title", 0x6b81712e99a8f2d0ull, ImVec4(0.04f, 0.08f, 0.96f, 0.90f)},
     {"Title", 0xd26f0399716387b0ull, ImVec4(0.06f, 0.13f, 0.95f, 0.93f)},
@@ -469,4 +459,4 @@ void finish() {
     }
     for (auto &t : g_tex) vk_imgui_texture_free(t), t = 0;
 }
-}  // namespace pluck
+}  // namespace liftoff

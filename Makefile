@@ -1,4 +1,4 @@
-# Pluck build
+# Liftoff build
 # macOS: clang, SDL3 / FFmpeg / the Vulkan loader + MoltenVK + shaderc from `make deps` (or Homebrew), Vulkan renderer.
 # Windows: MSYS2 UCRT64 shell (see docs/BUILD-windows.md), clang + Vulkan renderer (OpenGL where there's no Vulkan).
 # Linux: clang + Vulkan renderer, x86-64 or aarch64 (see docs/linux.md).
@@ -19,8 +19,8 @@ endif
 # cross build has its own generated-<arch>/ and build/<arch>/; SYSROOT is the target's root filesystem (headers, libs).
 # The games (runtime/title.c lists them too). GAME: the one `make`, `make gen` and the game library are for; its files
 # are in extracted/<game>/{exefs,romfs}. Pikmin 1 and 2 were built with the same SDK module: generated once for both.
-GAMES    := pluck1 pluck2
-GAME     ?= pluck1
+GAMES    := liftoff1 liftoff2
+GAME     ?= liftoff1
 SDKGEN   := sdk14
 GEN      ?= generated
 ifeq ($(PLATFORM),linux)
@@ -88,7 +88,7 @@ IMGUI_OBJ := $(B)/imgui/imgui.o $(B)/imgui/imgui_draw.o $(B)/imgui/imgui_tables.
 ifeq ($(PLATFORM),macos)
 SDL      := $(or $(DEPS),/opt/homebrew/opt/sdl3)
 FFMPEG   := $(or $(DEPS),/opt/homebrew/opt/ffmpeg)
-EXE      := $(B)/pluck
+EXE      := $(B)/liftoff
 DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include
 LDFLAGS  := $(addprefix -L,$(sort $(SDL)/lib $(FFMPEG)/lib)) $(addprefix -Wl$(comma)-rpath$(comma),$(sort $(SDL)/lib $(FFMPEG)/lib)) \
             -lSDL3 -lavformat -lavcodec -lavutil -lswscale
@@ -103,7 +103,7 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/pluckgame.dylib
+GAMELIB  := $(B)/$(GAME)/liftoffgame.dylib
 GAMELIB_LDFLAGS := -dynamiclib -undefined dynamic_lookup  # (the runtime functions it calls: the app's own)
 GAMELIB_SHARED := -shared -Wl,-undefined,dynamic_lookup  # (the same, for the start screen's build: zig cc)
 else ifeq ($(PLATFORM),android)
@@ -128,11 +128,11 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/pluckgame.so
+GAMELIB  := $(B)/$(GAME)/liftoffgame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(EXE)
 GAMELIB_SHARED := -shared
 else ifeq ($(PLATFORM),linux)
-EXE      := $(B)/pluck
+EXE      := $(B)/liftoff
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 ifeq ($(ARCH),x86_64)
 GENARCH  ?= -march=x86-64-v3  # as on Windows: AVX2 + FMA for the lifted FP/SIMD code (checked at startup)
@@ -147,18 +147,18 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/pluckgame.so
+GAMELIB  := $(B)/$(GAME)/liftoffgame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
 GAMELIB_SHARED := -shared
 else
-EXE      := $(B)/pluck.exe
+EXE      := $(B)/liftoff.exe
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); x86-64-v2 at setup without them
 GENFLAGS += -D_FILE_OFFSET_BITS=64 $(GENARCH)
 LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
             -lwinmm -lole32 -lshell32 -lcomdlg32 -luuid -lshaderc_shared -lcfgmgr32 -lws2_32 \
-            $(if $(RELEASE),-Wl$(comma)--subsystem$(comma)windows)  # release: no console window (log -> pluck.log)
+            $(if $(RELEASE),-Wl$(comma)--subsystem$(comma)windows)  # release: no console window (log -> liftoff.log)
 BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 BACKEND_OBJ += $(B)/rt/platform/windows_rc.o  # the .exe's icon (Explorer, taskbar)
@@ -166,10 +166,10 @@ VKGL     ?= 1  # Vulkan through pointers, and OpenGL where there's no Vulkan (ru
 WINDRES  ?= windres
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/pluckgame.dll
+GAMELIB  := $(B)/$(GAME)/liftoffgame.dll
 # the runtime functions it calls: exported by the .exe, linked through its import library
-LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/pluck.dll.a
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/pluck.dll.a
+LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/liftoff.dll.a
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/liftoff.dll.a
 GAMELIB_SHARED := -shared  # (+ the import library: runtime/gamebuild.c)
 endif
 
@@ -208,7 +208,7 @@ CXXFLAGS := -O2 -g -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -Iruntime -Iruntime
 # committed. The stamp changes only when they do, so log.o is rebuilt then.
 BUILD_COMMIT := $(shell git rev-parse --short=7 HEAD 2>/dev/null)$(if $(shell git status --porcelain --untracked-files=no 2>/dev/null),-dirty)
 BUILD_DATE   := $(shell date +%Y-%m-%d)
-$(B)/rt/log.o: RTFLAGS += -DPLUCK_COMMIT='"$(or $(BUILD_COMMIT),unknown)"' -DPLUCK_BUILD_DATE='"$(BUILD_DATE)"'
+$(B)/rt/log.o: RTFLAGS += -DLIFTOFF_COMMIT='"$(or $(BUILD_COMMIT),unknown)"' -DLIFTOFF_BUILD_DATE='"$(BUILD_DATE)"'
 $(B)/rt/log.o: $(B)/build_info.stamp
 $(B)/build_info.stamp: FORCE
 	@mkdir -p $(dir $@)
@@ -259,7 +259,7 @@ $(B)/rt/%.o: runtime/%.cpp $(RT_HDRS)
 
 # NVIDIA DLSS (runtime/nvn/dlss.h). NVIDIA's SDK has its own license: it is not in this repository and not shipped.
 # Linux: make NGX_SDK=<a clone of github.com/NVIDIA/DLSS> links it in. Windows: the executable needs nothing at build
-# time; tools/build_ngx_bridge_windows.bat builds pluck_ngx.dll (MSVC) from the same SDK, for next to the exe.
+# time; tools/build_ngx_bridge_windows.bat builds liftoff_ngx.dll (MSVC) from the same SDK, for next to the exe.
 NGX_SDK ?=
 ifneq ($(NGX_SDK),)
 ifeq ($(PLATFORM),linux)
@@ -320,7 +320,7 @@ $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc docs/icon/icon.ico ru
 
 VERSION  := $(shell sed -n 's/^\#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
 
-# macOS: build/Pluck.app, runs on macOS $(APP_MIN)+: the game rebuilt for that in build/mac15 against build/deps
+# macOS: build/Liftoff.app, runs on macOS $(APP_MIN)+: the game rebuilt for that in build/mac15 against build/deps
 # (`make deps`: SDL3, LGPL FFmpeg, the Vulkan loader, MoltenVK, shaderc, Python, from pinned sources), the generator
 # helper when built (`make gen-helper` after `make deps`), packaged by tools/bundle_macos.sh. No game files or fonts.
 APP_MIN  := 15.0
@@ -329,45 +329,45 @@ deps:
 	MACOS_MIN=$(APP_MIN) tools/build_deps_macos.sh
 app:
 	@[ -f build/deps/lib/libSDL3.0.dylib ] || { echo "make deps first"; exit 1; }
-	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/pluck
-	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/pluck
+	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/liftoff
+	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/liftoff
 
-# macOS release disk image (the .app + an Applications shortcut to drag it onto): build/dist/Pluck-<v>-macOS.dmg
+# macOS release disk image (the .app + an Applications shortcut to drag it onto): build/dist/Liftoff-<v>-macOS.dmg
 dmg: app
 	tools/make_dmg.sh
 
-# Windows: build/dist/Pluck-<version>-windows.zip, top folder "Pluck/": the exe, what the start screen
+# Windows: build/dist/Liftoff-<version>-windows.zip, top folder "Liftoff/": the exe, what the start screen
 # builds the game code with on the player's machine (make gen-helper,
 # tools/fetch_zig.sh slimmed by tools/zig_slim.sh: its runtime built ahead of time, gamelib-src/, the exe's import library)
 # and the DLLs they load (runs without MSYS2). No game code. The exe is a release build in $(WIN_B):
 # linked against the LGPL FFmpeg from `make deps-windows` (MSYS2's is a GPLv3 build) and without a console window
-# (RELEASE=1: the log goes to pluck.log next to the exe, fatal errors show a message box). Its DLLs are looked up
+# (RELEASE=1: the log goes to liftoff.log next to the exe, fatal errors show a message box). Its DLLs are looked up
 # with build/deps-win/bin first (the FFmpeg DLL names are the same as MSYS2's GPL ones). vulkan-1.dll is left
 # out: every Vulkan driver installs the loader in System32. Saves and game files go next to the exe at run time.
 # The zip's exe is stripped (strip -s: no DWARF or COFF symbol table - 12 MB down to 3 MB, and no data appended after
 # its sections, which virus scanners' heuristics flag as an "overlay"); code, data, exports and relocations stay
-# byte for byte, so the game code's import library and a crash log's pluck+<offset> still match. The unstripped
-# exe is kept as build/symbols/pluck-<version>-windows.exe to read those offsets with:
-# addr2line -fpe build/symbols/pluck-<version>-windows.exe 0x<0x140000000 + offset>
+# byte for byte, so the game code's import library and a crash log's liftoff+<offset> still match. The unstripped
+# exe is kept as build/symbols/liftoff-<version>-windows.exe to read those offsets with:
+# addr2line -fpe build/symbols/liftoff-<version>-windows.exe 0x<0x140000000 + offset>
 # Needs: Windows 10+ x64, a Vulkan 1.1 driver or newer (runtime/nvn/vulkan/compat.c), an SSE4.2 CPU (checked at startup; GENARCH x86-64-v3, built as
 # x86-64-v2 on the player's PC without AVX2: runtime/gamebuild.c gamebuild_x86_level).
-DIST     := build/dist/Pluck
+DIST     := build/dist/Liftoff
 WIN_B    := build/win-release
 deps-windows:
 	tools/build_deps_windows.sh
 dist:
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
-	@[ -d build/helper/pluckgen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
+	@[ -d build/helper/liftoffgen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
 	@[ -f build/ffx/amd_fidelityfx_upscaler_vk.dll ] || { echo "tools/fetch_ffx.sh first (AMD FSR 3 / 4)"; exit 1; }
-	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/pluck.exe
-	! nm $(WIN_B)/pluck.exe | grep ' f_70' >/dev/null  # (no game code inside)
+	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/liftoff.exe
+	! nm $(WIN_B)/liftoff.exe | grep ' f_70' >/dev/null  # (no game code inside)
 	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
-	strip -s -o "$(DIST)/pluck.exe" $(WIN_B)/pluck.exe  # (no debug info or symbols: see above)
-	mkdir -p build/symbols && cp $(WIN_B)/pluck.exe build/symbols/pluck-$(VERSION)-windows.exe
-	cp $(WIN_B)/pluck.dll.a "$(DIST)/"
+	strip -s -o "$(DIST)/liftoff.exe" $(WIN_B)/liftoff.exe  # (no debug info or symbols: see above)
+	mkdir -p build/symbols && cp $(WIN_B)/liftoff.exe build/symbols/liftoff-$(VERSION)-windows.exe
+	cp $(WIN_B)/liftoff.dll.a "$(DIST)/"
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
-	cp -R build/helper/pluckgen "$(DIST)/"
+	cp -R build/helper/liftoffgen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
 	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
 	    "$(DIST)/gamelib-src/"
@@ -376,12 +376,12 @@ dist:
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
 	cp build/ffx/amd_fidelityfx_loader_vk.dll build/ffx/amd_fidelityfx_upscaler_vk.dll build/ffx/AMD-FSR-LICENSE.md "$(DIST)/"  # (FSR 3 / 4)
-	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/pluck.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
+	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/liftoff.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
 	    xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
-	cd build/dist && if command -v zip >/dev/null; then zip -qr "Pluck-$(VERSION)-windows.zip" "Pluck"; \
-	    else /c/Windows/System32/tar.exe -a -cf "Pluck-$(VERSION)-windows.zip" "Pluck"; fi
-	@echo "build/dist/Pluck-$(VERSION)-windows.zip"
+	cd build/dist && if command -v zip >/dev/null; then zip -qr "Liftoff-$(VERSION)-windows.zip" "Liftoff"; \
+	    else /c/Windows/System32/tar.exe -a -cf "Liftoff-$(VERSION)-windows.zip" "Liftoff"; fi
+	@echo "build/dist/Liftoff-$(VERSION)-windows.zip"
 
 # The generator's helper is frozen by PyInstaller in its own venv (build/gen-venv). PyInstaller only builds for the
 # OS it runs on. Windows: a python.org CPython 3.12, e.g. make gen-helper GEN_PY="py -3.12".
@@ -393,21 +393,21 @@ GEN_PY  ?= py -3.12
 GEN_VPY := build/gen-venv/Scripts/python.exe
 endif
 
-# The game code generator, the same way (tools/pluckgen.spec): build/helper/pluckgen/, shipped as pluckgen/ next to the exe or
+# The game code generator, the same way (tools/liftoffgen.spec): build/helper/liftoffgen/, shipped as liftoffgen/ next to the exe or
 # in Contents/Resources. The start screen's setup runs it on the player's own game files (runtime/gamebuild.c).
 gen-helper: build/gen-venv/.ok
 	$(if $(filter windows,$(PLATFORM)),USERPROFILE="$$(cygpath -w ~ 2>/dev/null || echo $$HOME)") \
 	$(GEN_VPY) -m PyInstaller --noconfirm --clean --log-level WARN --distpath build/helper --workpath build/pyinstaller \
-	    tools/pluckgen.spec
-	$(if $(filter windows,$(PLATFORM)),$(GEN_VPY) tools/pe_no_cfg.py build/helper/pluckgen/pluckgen.exe)
-	@du -sh build/helper/pluckgen
+	    tools/liftoffgen.spec
+	$(if $(filter windows,$(PLATFORM)),$(GEN_VPY) tools/pe_no_cfg.py build/helper/liftoffgen/liftoffgen.exe)
+	@du -sh build/helper/liftoffgen
 
 build/gen-venv/.ok:
 	$(GEN_PY) -m venv build/gen-venv
 	$(GEN_VPY) -m pip install -q capstone==5.0.9 unicorn==2.1.4 lz4==4.4.5 pyinstaller==6.22.3
 	touch $@
 
-# Linux: build/dist/Pluck-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
+# Linux: build/dist/Liftoff-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
 # FFmpeg, shaderc and the game code generator helper inside; the Vulkan loader and GPU drivers are the system's.
 # `make appimage` (ARCH: this machine's, or aarch64 cross-compiled), `make appimages` both. See docs/linux.md.
 appimage:

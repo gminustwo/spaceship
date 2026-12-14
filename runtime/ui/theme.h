@@ -1,4 +1,4 @@
-// Pluck's UI colors - start screen (launcher.mm, pluck_ui.mm), in-game menu (menu.mm, option_rows.mm, controls_ui.mm):
+// Liftoff's UI colors - start screen (launcher.mm, liftoff_ui.mm), in-game menu (menu.mm, option_rows.mm, controls_ui.mm):
 // the glass of Pikmin's menus over deep water blue, a young leaf's green for what's selected, the flower's yellow middle
 // for headings.
 #pragma once

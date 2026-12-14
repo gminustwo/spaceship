@@ -43,7 +43,7 @@ bool game_in_battle(void) { return false; }
 // Each file the game opens (services/fs.c)
 void game_romfs_read(const char *path) {
     if (ENV("LARECOMP_FILES_LOG")) LOG("[files] %s\n", path);  // (debug)
-    const int game = !strcmp(title_now()->key, "pluck1") ? 1 : !strcmp(title_now()->key, "pluck2") ? 2 : 0;
+    const int game = !strcmp(title_now()->key, "liftoff1") ? 1 : !strcmp(title_now()->key, "liftoff2") ? 2 : 0;
     for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++) {
         if (g_places[i].game != game || !strstr(path, g_places[i].in)) continue;
         if (g_place == g_places[i].name) return;

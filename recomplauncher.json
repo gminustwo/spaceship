@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Pluck",
-  "repo": "gminustwo/pluck",
+  "name": "Liftoff",
+  "repo": "gminustwo/liftoff",
   "inputs": [
     {
       "id": "base",
@@ -13,22 +13,22 @@
     }
   ],
   "prepare": {
-    "program": ["pluck.exe", "Pluck.AppImage"],
-    "args": ["--prepare", "--game={input:base}", "--done={data}/pluck.prepared"],
+    "program": ["liftoff.exe", "Liftoff.AppImage"],
+    "args": ["--prepare", "--game={input:base}", "--done={data}/liftoff.prepared"],
     "label": "Preparing Paper Mario: The Origami King",
-    "done": ["{data}/pluck.prepared"]
+    "done": ["{data}/liftoff.prepared"]
   },
   "start": {
-    "program": ["pluck.exe", "Pluck.AppImage"],
-    "args": ["--play", "--done={data}/pluck.prepared"]
+    "program": ["liftoff.exe", "Liftoff.AppImage"],
+    "args": ["--play", "--done={data}/liftoff.prepared"]
   },
   "config": [
     {
       "id": "main",
       "format": "ini",
       "file": [
-        { "path": "{install}/user/pluck.ini", "if": "{install}/pluck.exe" },
-        { "path": "{local}/pluck/user/pluck.ini" }
+        { "path": "{install}/user/liftoff.ini", "if": "{install}/liftoff.exe" },
+        { "path": "{local}/liftoff/user/liftoff.ini" }
       ]
     }
   ],
@@ -91,7 +91,7 @@
       "id": "preload_shaders",
       "label": "Preload shaders",
       "group": "Video",
-      "help": "Build shaders before playing when starting from Pluck's start screen.",
+      "help": "Build shaders before playing when starting from Liftoff's start screen.",
       "choices": [
         {"label": "Off", "set": {"preload_shaders": "0"}},
         {"label": "On", "set": {"preload_shaders": "1"}}
@@ -165,9 +165,9 @@
     },
     {
       "id": "check_updates",
-      "label": "Check for Pluck updates",
+      "label": "Check for Liftoff updates",
       "group": "Updates",
-      "help": "Applies to Pluck's own start screen; RecompLauncher manages its updates independently.",
+      "help": "Applies to Liftoff's own start screen; RecompLauncher manages its updates independently.",
       "choices": [
         {"label": "Off", "set": {"check_updates": "0"}},
         {"label": "On", "set": {"check_updates": "1"}}
@@ -189,19 +189,19 @@
   "groups": [
     { "id": "Cheats", "advanced": true }
   ],
-  "saves": ["{install}/user/save", "{local}/pluck/user/save"],
+  "saves": ["{install}/user/save", "{local}/liftoff/user/save"],
   "folders": {
     "saves": [
-      { "path": "{install}/user/save", "if": "{install}/pluck.exe" },
-      { "path": "{local}/pluck/user/save" }
+      { "path": "{install}/user/save", "if": "{install}/liftoff.exe" },
+      { "path": "{local}/liftoff/user/save" }
     ],
     "logs": [
-      { "path": "{install}/user/logs", "if": "{install}/pluck.exe" },
-      { "path": "{local}/pluck/user/logs" }
+      { "path": "{install}/user/logs", "if": "{install}/liftoff.exe" },
+      { "path": "{local}/liftoff/user/logs" }
     ],
     "data": [
-      { "path": "{install}", "if": "{install}/pluck.exe" },
-      { "path": "{local}/pluck" }
+      { "path": "{install}", "if": "{install}/liftoff.exe" },
+      { "path": "{local}/liftoff" }
     ]
   },
   "actions": [
