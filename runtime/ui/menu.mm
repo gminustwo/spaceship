@@ -12,6 +12,7 @@
 
 #include "../title.h"
 #include "pluck_ui.h"
+#include "../hle/hagi.h"
 #include "imgui.h"
 #include "option_rows.h"
 #include "theme.h"
@@ -651,6 +652,27 @@ static void tab_display(void) {
         if (opt_choice("Internal resolution", &ri, res, NRES, RES_MATCH_AT, d, false)) {
             if (ri < 5) g_settings.res_mode = res_mode[ri];
             else g_settings.res_mode = RES_FIXED, g_settings.res_lines = g_res_lines[ri - 5];
+        }
+    }
+    if (!NVN_GAME) {  // (runtime/hle/hagi.c: live)
+        const char *names[HAGI_RES + 1] = {"Match display"};
+        int ri = 0;
+        for (int i = 0; i < HAGI_RES; i++) {
+            names[i + 1] = g_hagi_names[i];
+            if (g_settings.res_mode == RES_FIXED && g_settings.res_lines == g_hagi_lines[i]) ri = i + 1;
+        }
+        char d[600];
+        snprintf(d, sizeof d, "How sharp the game is drawn. Match display: as sharp as your screen shows (a 4K screen: 4K). "
+                              "1080p: the Switch's own on a TV. 1440p to 8K: that size whatever the window - more than "
+                              "the screen has is scaled down, for smoother edges.\n\nApplies at once; 5K and 8K from "
+                              "the game's next start.");
+        if (hagi_drawing()) {
+            size_t n = strlen(d);
+            snprintf(d + n, sizeof d - n, "\n\nThe game draws at %u x %u.", rt_hagi_width(), rt_hagi_height());
+        }
+        if (opt_choice("Internal resolution", &ri, names, HAGI_RES + 1, 0, d, false)) {
+            g_settings.res_mode = ri ? RES_FIXED : RES_MATCH;
+            if (ri) g_settings.res_lines = g_hagi_lines[ri - 1];
         }
     }
     if (NVN_GAME) opt_toggle("Fine lighting", &g_settings.fine_lighting, true,

@@ -18,6 +18,7 @@
 //  - Barriers: the game's stage and access masks don't always go together. Each is a full one here.
 //  - Depth: 24 bits with stencil where the GPU has that format, else 32 (AMD).
 //  - The queue is shared with the presenter: every use of it under vk_queue_lock.
+// (debug) LARECOMP_GVK_TRACE=<frame>[,<frame>...]: every command the game records in those frames, in the log.
 // (debug) LARECOMP_GVK_LOG=1: what the game creates; LARECOMP_GVK_DUMP=<folder>: its shader modules (SPIR-V).
 #define VK_COMPAT_IMPL  // (the functions themselves, not the NVN backend's stand-ins: the game uses plain Vulkan 1.0)
 #include "../nvn/vulkan/vk.h"
@@ -30,6 +31,7 @@
 #include "../hle.h"
 #include "../nvn/renderer.h"
 #include "../title.h"
+#include "hagi.h"
 
 static bool gvk_log(void) { return ENV("LARECOMP_GVK_LOG") != NULL; }
 #define GLOG(...) do { if (gvk_log()) LOG("[gvk] " __VA_ARGS__); } while (0)
@@ -433,7 +435,7 @@ HLE_FUNC("vkDestroyRenderPass", gvk_destroy_render_pass) {
 }
 HLE_FUNC("vkCreateFramebuffer", gvk_create_framebuffer) {
     const VkFramebufferCreateInfo *ci = ARG(const VkFramebufferCreateInfo *, 1);
-    GLOG("framebuffer: %ux%u, %u attachments\n", ci->width, ci->height, ci->attachmentCount);
+    GLOG("framebuffer: %ux%u, %u attachments, from %llx\n", ci->width, ci->height, ci->attachmentCount, (unsigned long long)c->x[30]);
     VkResult r = vkCreateFramebuffer(g_vk.dev, ci, NULL, ARG(VkFramebuffer *, 3));
     if (!r) obj_made(O_FRAMEBUFFER, *ARG(uint64_t *, 3));
     RET(r);
@@ -477,6 +479,9 @@ typedef struct {
 #define CBS 1024  // (a power of 2; the game has a few dozen)
 static CbState g_cbs[CBS];
 static _Atomic uint32_t g_suspends, g_suspended_queries;
+
+static _Atomic bool g_trace;
+#define TRACE(...) do { if (g_trace) LOG("[trace] " __VA_ARGS__); } while (0)
 
 static CbState *cb_state(VkCommandBuffer cb) {
     static __thread CbState *last;
@@ -525,6 +530,8 @@ HLE_FUNC("vkCmdBeginRenderPass", gvk_cmd_begin_render_pass) {
     CbState *s = cb_state(ARG(VkCommandBuffer, 0));
     s->in_pass = true, s->suspended = false;
     s->resume = pass_resume(bi->renderPass), s->fb = bi->framebuffer, s->area = bi->renderArea;
+    TRACE("pass from %llx %llx: framebuffer %llx, area %d,%d %u x %u\n", (unsigned long long)c->x[30], (unsigned long long)bi->renderPass, (unsigned long long)bi->framebuffer,
+          bi->renderArea.offset.x, bi->renderArea.offset.y, bi->renderArea.extent.width, bi->renderArea.extent.height);
     full_barrier(ARG(VkCommandBuffer, 0));
     CALL8(vkCmdBeginRenderPass);
 }
@@ -533,9 +540,16 @@ HLE_FUNC("vkCmdEndRenderPass", gvk_cmd_end_render_pass) {
     if (!s->suspended) vkCmdEndRenderPass(ARG(VkCommandBuffer, 0));
     s->in_pass = s->suspended = false;
 }
-#define PASS_DRAW(n) HLE_FUNC(#n, gvk_##n) { cb_resume(ARG(VkCommandBuffer, 0)); CALL8(n); }
-PASS_DRAW(vkCmdDraw)
-PASS_DRAW(vkCmdDrawIndexed)
+HLE_FUNC("vkCmdDraw", gvk_cmd_draw) {
+    TRACE("  draw %u vertices from %u\n", U32(1), U32(3));
+    cb_resume(ARG(VkCommandBuffer, 0));
+    CALL8(vkCmdDraw);
+}
+HLE_FUNC("vkCmdDrawIndexed", gvk_cmd_draw_indexed) {
+    TRACE("  draw %u indices from %u\n", U32(1), U32(3));
+    cb_resume(ARG(VkCommandBuffer, 0));
+    CALL8(vkCmdDrawIndexed);
+}
 HLE_FUNC("vkCmdBeginQuery", gvk_cmd_begin_query) {
     cb_resume(ARG(VkCommandBuffer, 0));
     cb_state(ARG(VkCommandBuffer, 0))->in_query = true;
@@ -548,17 +562,40 @@ HLE_FUNC("vkCmdEndQuery", gvk_cmd_end_query) {
 }
 HLE_FUNC("vkCmdResetQueryPool", gvk_cmd_reset_query_pool) { cb_suspend(ARG(VkCommandBuffer, 0)); CALL8(vkCmdResetQueryPool); }
 PASS(vkCmdWriteTimestamp)
-PASS(vkCmdBindPipeline)
+HLE_FUNC("vkCmdBindPipeline", gvk_cmd_bind_pipeline) { TRACE("  pipeline %llx\n", (unsigned long long)c->x[2]); CALL8(vkCmdBindPipeline); }
 PASS(vkCmdBindDescriptorSets)
 PASS(vkCmdBindVertexBuffers)
 PASS(vkCmdBindIndexBuffer)
-PASS(vkCmdSetViewport)
-PASS(vkCmdSetScissor)
-PASS(vkCmdPushConstants)
+HLE_FUNC("vkCmdSetViewport", gvk_cmd_set_viewport) {
+    const VkViewport *v = ARG(const VkViewport *, 3);
+    TRACE("  viewport %g,%g %g x %g depth %g-%g, from %llx\n", v->x, v->y, v->width, v->height, v->minDepth, v->maxDepth,
+          (unsigned long long)c->x[30]);
+    CALL8(vkCmdSetViewport);
+}
+HLE_FUNC("vkCmdSetScissor", gvk_cmd_set_scissor) {
+    const VkRect2D *q = ARG(const VkRect2D *, 3);
+    TRACE("  scissor %d,%d %u x %u\n", q->offset.x, q->offset.y, q->extent.width, q->extent.height);
+    CALL8(vkCmdSetScissor);
+}
+HLE_FUNC("vkCmdPushConstants", gvk_cmd_push_constants) {
+    if (g_trace) {
+        const float *f = ARG(const float *, 5);
+        char t[400];
+        int l = 0;
+        for (uint32_t i = 0; i < U32(4) / 4 && i < 16; i++) l += snprintf(t + l, sizeof t - (size_t)l, " %g", f[i]);
+        TRACE("  push (stages %#x, at %u)%s\n", U32(2), U32(3), t);
+    }
+    CALL8(vkCmdPushConstants);
+}
 
 // (cmd, image, layout, image, layout, n, regions)
 HLE_FUNC("vkCmdCopyImage", gvk_cmd_copy_image) {
     VkCommandBuffer cb = ARG(VkCommandBuffer, 0);
+    if (g_trace) {
+        const VkImageCopy *k = ARG(const VkImageCopy *, 6);
+        TRACE("  copy image %llx %d,%d -> %llx %d,%d: %u x %u (%u regions)\n", (unsigned long long)c->x[1], k->srcOffset.x, k->srcOffset.y,
+              (unsigned long long)c->x[3], k->dstOffset.x, k->dstOffset.y, k->extent.width, k->extent.height, U32(5));
+    }
     cb_suspend(cb);
     vkCmdCopyImage(cb, (VkImage)c->x[1], VK_IMAGE_LAYOUT_GENERAL, (VkImage)c->x[3], VK_IMAGE_LAYOUT_GENERAL, U32(5),
                    ARG(const VkImageCopy *, 6));
@@ -607,7 +644,7 @@ typedef struct {
 static Swapchain *g_sc;
 bool gvk_active(void) { return g_sc != NULL; }
 
-static void surface_size(uint32_t *w, uint32_t *h) { *w = 1920, *h = 1080; }  // (the console docked: a 1080p layer)
+static void surface_size(uint32_t *w, uint32_t *h) { *w = rt_hagi_width(), *h = rt_hagi_height(); }  // (hagi.h)
 
 HLE_FUNC("vkCreateViSurfaceNN", gvk_create_vi_surface) {
     *ARG(uint64_t *, 3) = 0x5355524641434531ull;
@@ -733,6 +770,19 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
         vk_queue_unlock();
         if (r) LOG("[gvk] present's wait: %d\n", r);
     }
+    {
+        static const char *next;
+        static int init;
+        if (!init) init = 1, next = getenv("LARECOMP_GVK_TRACE");
+        extern uint64_t renderer_present_count(void);
+        uint64_t f = renderer_present_count() + 1;  // (the frame recorded from here on)
+        g_trace = next && *next && strtoull(next, NULL, 10) == f;
+        if (g_trace) {
+            LOG("[trace] ===== frame %llu\n", (unsigned long long)f);
+            next = strchr(next, ',');
+            if (next) next++;
+        }
+    }
     static uint32_t frames, at;
     if (gvk_log() && ++frames % 300 == 0) {
         GLOG("%.1f render passes left and taken up again a frame\n", (g_suspends - at) / 300.0);
@@ -744,6 +794,7 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
         if (!s || s != g_sc || i >= s->n) continue;
         extern void game_pace_present(int interval);  // runtime/hle/game.c
         game_pace_present(1);
+        hagi_frame();
         vk_full_barrier(vk_cmd());  // (the game's drawing, submitted before: done and visible to the presenter's)
         uint64_t seq = vk_pending_seq();
         backend_present(&s->tex[i]);
