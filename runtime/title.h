@@ -11,6 +11,8 @@ typedef struct {
     const char *version;   // the version its game code is made from ("1.1.0")
     uint64_t title_id;
     uint8_t build_id[8];   // of its main: the first bytes (NSO header, 0x40)
+    bool nvn;              // it draws with NVN (runtime/nvn); else with Vulkan itself (runtime/hle/gvk.c), where the
+                           // settings that act on NVN's textures and render targets do nothing and aren't shown
     const char *marker;    // a folder at the top of its romfs, and only its
 } Title;
 
@@ -23,6 +25,7 @@ extern "C" {
 const Title *title_now(void);          // the game picked (Pikmin 1 until something picks another)
 int title_index(void);                 // ... as TITLE_*
 void title_set(int index);             // before boot (the start screen, --title, LARECOMP_TITLE)
+bool title_given(void);                // one was asked for (--title, LARECOMP_TITLE), or picked already
 int title_find(const char *key);       // "pluck1" -> TITLE_PIKMIN1; -1: no such game
 const char *title_root(int index);     // "extracted/<key>" (relative to the data root)
 #ifdef __cplusplus

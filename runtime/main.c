@@ -143,7 +143,6 @@ static void boot(const char *root) {
     snprintf(exefs, sizeof exefs, "%s/exefs", root);
     snprintf(romfs, sizeof romfs, "%s/romfs", root);
     snprintf(npdm_path, sizeof npdm_path, "%s/main.npdm", exefs);
-    if (!g_romfs_dir) g_romfs_dir = strdup(romfs);
 
     char why[512];
     if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
@@ -280,16 +279,17 @@ int main(int argc, char **argv) {
         skip_launcher = false;
         app_cli_mark_done(options.done, false, NULL);  // (RecompLauncher sets the game up again next time)
     }
-    {   // (known from here: the start screen reads game files too - the shader list, runtime/nvn/vulkan/exec.c)
-        char romfs[1024];
-        snprintf(romfs, sizeof romfs, "%s/romfs", root);
-        g_romfs_dir = strdup(romfs);
-    }
     for (bool title = !skip_launcher;;) {
         if (title) {  // start screen (runtime/ui/launcher.mm): game files setup, seed choice, settings
             extern void launcher_run(const char *root);
             launcher_run(root);
         }
+        if (!options.root[0]) root = title_root(title_index());  // (the game picked)
+        char romfs[1024];
+        snprintf(romfs, sizeof romfs, "%s/romfs", root);
+        free((void *)g_romfs_dir);
+        g_romfs_dir = strdup(romfs);
+        LOG("[title] %s (%s v%s), from %s\n", title_now()->port, title_now()->name, title_now()->version, root);
         recomp_saves_before_boot();  // (save sync: the server's answer first - a newer save goes in before the game reads it)
         boot(root);
         int kind = ui_run();  // window and input on the main thread; returns when a reboot is requested

@@ -1,4 +1,4 @@
-// Saves from elsewhere (start screen: Settings > Prelaunch, "Saves"): Paper Mario: The Origami King's save
+// Saves from elsewhere (start screen: Settings > Prelaunch, "Saves"): the picked game's save
 // as the Switch emulators keep it - Ryujinx, yuzu and the projects that carried it on (their folders: saveimport.c
 // emu_dirs) - or a folder of its files (a backup made on a Switch, a portable emulator's), copied into Pluck's
 // save folder (user/save/save_0, the game's save mount: runtime/services/fs.c). Only while no game is running: the

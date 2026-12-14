@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include "../title.h"
+#include "pluck_ui.h"
 #include "imgui.h"
 #include "option_rows.h"
 #include "theme.h"
@@ -367,17 +369,17 @@ static void style_init(void) {
     s.WindowBorderSize = 0; s.ScrollbarSize = 18; s.ScrollbarRounding = 8;
     theme::apply(s);
     // the game's colors (theme.h mp_*): ImGui's own widgets - the Controls page's sliders and check boxes,
-    // buttons, fields - in its blues and gold; the window, the tabs and the option rows are drawn (menu_render, tabs_body,
+    // buttons, fields - in them; the window, the tabs and the option rows are drawn (menu_render, tabs_body,
     // option_rows.mm)
     ImVec4 *c = s.Colors;
     c[ImGuiCol_WindowBg] = theme::mp_bg;  // (the menu's own window: drawn, menu_render)
     c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_PopupBg] = ImVec4(0.025f, 0.04f, 0.08f, 0.98f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.016f, 0.062f, 0.085f, 0.98f);
     c[ImGuiCol_Text] = theme::mp_text;
-    c[ImGuiCol_TextDisabled] = ImVec4(0.46f, 0.52f, 0.62f, 1);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.56f, 0.68f, 0.71f, 1);
     c[ImGuiCol_FrameBg] = c[ImGuiCol_Button] = c[ImGuiCol_Header] = theme::mp_fill;
     c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = theme::mp_fill_hot;
-    c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = ImVec4(0.26f, 0.44f, 0.74f, 0.95f);
+    c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = ImVec4(0.20f, 0.50f, 0.30f, 0.95f);
     c[ImGuiCol_CheckMark] = theme::mp_bright;
     c[ImGuiCol_SliderGrab] = theme::mp_line;
     c[ImGuiCol_SliderGrabActive] = theme::mp_bright;
@@ -385,8 +387,8 @@ static void style_init(void) {
     c[ImGuiCol_Separator] = ImVec4(theme::mp_line.x, theme::mp_line.y, theme::mp_line.z, 0.45f);
     c[ImGuiCol_Border] = ImVec4(theme::mp_line.x, theme::mp_line.y, theme::mp_line.z, 0.55f);
     c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0.25f);
-    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.20f, 0.32f, 0.55f, 0.9f);
-    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.30f, 0.46f, 0.76f, 1);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.20f, 0.42f, 0.44f, 0.9f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.32f, 0.60f, 0.58f, 1);
     c[ImGuiCol_ScrollbarGrabActive] = theme::mp_line;
     c[ImGuiCol_TableHeaderBg] = theme::mp_fill;
     // (tabs_body draws the tabs' shapes under ImGui's labels)
@@ -503,11 +505,14 @@ extern "C" float vk_hdr_ui_nits(void);  // (the same: HUD brightness in nits)
 extern "C" void renderer_frame_times(float out[3]);  // runtime/nvn/vulkan/exec.c (Vulkan only)
 extern "C" void output_scale_render_size(double *w, double *h);
 
+// (a row only for games that draw through NVN: title.h)
+#define NVN_GAME (title_now()->nvn)
+
 static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
     opt_section("Display");
-    {   // (runtime/hle/game.c widescreen_allowed / rt_cam_aspect; the renderers' output_scale reshape)
+    if (NVN_GAME) {  // (runtime/hle/game.c widescreen_allowed / rt_cam_aspect; the renderers' output_scale reshape)
         const char *aspects[] = {"Unlocked", "Original 16:9"};
         opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
                    "Unlocked: a window wider than 16:9 - an ultrawide screen, 21:9 or 32:9 - shows more of the world "
@@ -546,7 +551,7 @@ static void tab_display(void) {
                "GAME the game's world update, RENDER the game's drawing and Pluck's translation of it (the "
                "CPU), GPU the graphics card's work. The largest is what holds the frame rate back - a frame at 60 "
                "fps has 16.7 ms.");
-    {   // (runtime/hle/game.c game_frame_rate, rt_mod MOD_FPS60 / MOD_FPS_FREE: tools/patches.py VARIANTS)
+    if (NVN_GAME) {  // (runtime/hle/game.c game_frame_rate, rt_mod MOD_FPS60 / MOD_FPS_FREE: tools/patches.py VARIANTS)
         static const char *const rates[] = {"30 (original)", "60", "90", "120", "144"};
         static const int fps[] = {30, 60, 90, 120, 144};
         int i = 0;
@@ -612,7 +617,7 @@ static void tab_display(void) {
     }
     opt_section("Rendering");
     // the Switch's mode as the game sees it (runtime/services/am.c), live
-    if (opt_toggle("Handheld mode", &g_settings.handheld, false,
+    if (NVN_GAME && opt_toggle("Handheld mode", &g_settings.handheld, false,
                    "Draws the game as a Switch does away from its dock: the 3D at 1152 x 648 and the picture and menus "
                    "at 1280 x 720, instead of 1600 x 900 and 1080p. Much lighter for the graphics card - the game's "
                    "lighting is worked out for each of its own pixels, whatever the internal resolution - and on a "
@@ -628,7 +633,7 @@ static void tab_display(void) {
     static const char *res[NRES] = {"25%", "50%", "75%", "Match display", "Dynamic"};
     static const int res_mode[5] = {RES_Q25, RES_Q50, RES_Q75, RES_MATCH, RES_DYNAMIC};
     for (int i = 0; i < N_RES_LINES; i++) res[5 + i] = g_res_names[i];
-    {
+    if (NVN_GAME) {
         int ri = RES_MATCH_AT;
         for (int i = 0; i < 5; i++) if (res_mode[i] == g_settings.res_mode) ri = i;
         for (int i = 0; i < N_RES_LINES; i++)
@@ -648,7 +653,7 @@ static void tab_display(void) {
             else g_settings.res_mode = RES_FIXED, g_settings.res_lines = g_res_lines[ri - 5];
         }
     }
-    opt_toggle("Fine lighting", &g_settings.fine_lighting, true,
+    if (NVN_GAME) opt_toggle("Fine lighting", &g_settings.fine_lighting, true,
                "Works out the game's lighting at up to twice the Switch's resolution each way, so lit edges follow the "
                "shapes instead of stepping along in the Switch's larger pixels. Costs some graphics card time above "
                "900 lines: turn it off if the frame rate drops. Not used on integrated graphics (the Steam Deck's).");
@@ -720,16 +725,16 @@ static void tab_display(void) {
         if (dl_on) {
             if (n < sizeof udm) snprintf(udm + n, sizeof udm - n, "\n\nNot used while NVIDIA DLSS is on.");
             opt_disable_next();
-        } else if (g_settings.res_mode == RES_MATCH && !f3 && !f4) {  // (renders at the window's size: nothing to scale)
+        } else if (NVN_GAME && g_settings.res_mode == RES_MATCH && !f3 && !f4) {  // (renders at the window's size: nothing to scale)
             if (n < sizeof udm)
                 snprintf(udm + n, sizeof udm - n, "\n\nNot used at Match display: the game already renders at your display's resolution.");
             opt_disable_next();
-        } else if (g_settings.res_mode == RES_MATCH && n < sizeof udm) {
+        } else if (NVN_GAME && g_settings.res_mode == RES_MATCH && n < sizeof udm) {
             snprintf(udm + n, sizeof udm - n, "\n\nAt Match display only FSR 3 / 4 do something: they anti-alias.");
         }
         if (opt_choice("Window filter", &ui, ups, nu, def, udm)) g_settings.upscaler = upv[ui];
         // (exec.c: RCAS after FSR 1's upscale - exp2(-stops), 100% = 0 stops)
-        if (dl_on || fsr_t || !(eff == UPSCALE_FSR1) || g_settings.res_mode == RES_MATCH) opt_disable_next();
+        if (dl_on || fsr_t || !(eff == UPSCALE_FSR1) || (NVN_GAME && g_settings.res_mode == RES_MATCH)) opt_disable_next();
         opt_int("FSR sharpness", &g_settings.fsr_sharpness, 0, 100, 5, 90, "%d%%",
                 "How much AMD FSR 1 sharpens the upscaled image (Eden's FSR Sharpness). 100%: the most; 90%: AMD's "
                 "own; lower is softer, with fewer halos. Used when FSR 1 scales the image up.");
@@ -752,6 +757,7 @@ static void tab_display(void) {
     }
     // (texture mods: the Mods tab; LAS Recomp's "Remove blur" and "Hide Hero Mode icon" are gone: Link's Awakening only)
     // Steam Deck presets (settings.c settings_steam_deck_preset; a Deck's first start takes the 30 fps one)
+    if (!NVN_GAME) { opt_end(); return; }
     opt_section(settings_on_steam_deck() ? "Steam Deck" : "Steam Deck / handhelds");
     if (opt_button("Preset: Performance (60 fps)",
                    "Sets the options above for 60 fps on a Steam Deck (or a similar handheld): Handheld mode, "
@@ -795,6 +801,7 @@ static void tab_advanced(void) {
             g_settings.vsync = i != VSYNC_IMMEDIATE;
         }
     }
+    if (NVN_GAME) {
     opt_section("Textures");
     {
         static const char *const af[] = {"Game's own", "2x", "4x", "8x", "16x"};
@@ -823,6 +830,7 @@ static void tab_advanced(void) {
                        "crash.\n\nFor textures loaded from then on: restart for all of them.", false))
             g_settings.compact_textures = ct_v[ci];
     }
+    }
     opt_section("GPU");
     opt_toggle("Force maximum GPU clocks", &g_settings.gpu_max_clocks, false,
                "Keeps your graphics card at its top clocks (Eden's Force maximum clocks). A card lowers its clocks "
@@ -830,6 +838,7 @@ static void tab_advanced(void) {
                "can come late - a small hitch. With this on, a tiny compute loop keeps it busy at the lowest "
                "priority: steadier frame times, at the cost of power, heat and fan noise. Mostly worth it on "
                "desktop cards; on a laptop or a Steam Deck it drains the battery.");
+    if (!NVN_GAME) { opt_end(); return; }  // (below: OpenGL and the pre-load, NVN's renderer's)
     opt_section("Graphics card");
 #ifdef VKGL
     {   // the graphics API (runtime/nvn/vulkan/device.c choose_api), from the next start
@@ -865,17 +874,8 @@ static void tab_advanced(void) {
 }
 
 // This game's own Gameplay and Cheats tabs (the ones below are Metroid Prime's: PRIME_OPTIONS)
-static void tab_gameplay_origami(void) {
+static void tab_gameplay_pikmin(void) {
     opt_begin("##gameplay", ImGui::GetFontSize() / 34);
-    opt_section("Movies");
-    if (opt_toggle("Skip movies", &g_settings.skip_movies, true,
-                   "Start or A ends one of the game's movies once it has played for a second, and the game goes "
-                   "straight on from its end. The movies are the few scenes the game plays as video instead of "
-                   "drawing them as it goes; it has no skip of its own for them.\n\nThe game's other scenes are "
-                   "played out as they go - there's no end to jump to - so Fast-forward, below, speeds them up "
-                   "instead. The game's own Skip (B, at the bottom of the screen) on the trips it lets you skip, such "
-                   "as the ropeway and the boat rides, works as always."))
-        settings_save();
     opt_section("Fast-forward");
     {
         // (FF_SPEED_MIN..MAX and 0, as fast as the computer goes)
@@ -891,11 +891,9 @@ static void tab_gameplay_origami(void) {
         char d[900];
         snprintf(d, sizeof d, "How fast the game runs while you fast-forward: %s on a controller, %s on the "
                               "keyboard (the Controls tab's Fast-forward row changes them). "
-                              "Everything goes faster, scenes, text and play alike; the sound keeps up in snatches. A held "
-                              "presses itself again and again meanwhile, so the text goes by without pressing A for "
-                              "every line (it answers a question the same way: let go of A for those).\n\nAs fast "
-                              "as it goes: as fast as this computer can run the game - several times its speed in "
-                              "Toad Town, far more in quieter places.",
+                              "Everything goes faster, scenes, text and play alike. A held presses itself again and again "
+                              "meanwhile, so text goes by without pressing A for every line.\n\nAs fast as it goes: "
+                              "as fast as this computer can run the game.",
                  bind_pad_label(bind_pad_host(BIND_FAST_FORWARD), bind_label_family()), key);
         if (opt_choice("Fast-forward speed", &idx, names, n, 2, d, false)) {
             g_settings.ff_speed = speeds[idx];
@@ -913,44 +911,26 @@ static void tab_gameplay_origami(void) {
         }
     }
 #ifndef __ANDROID__
-    opt_section("Discord");
-    {   // runtime/discord.c
+    if (discord_available()) {  // runtime/discord.c
+        opt_section("Discord");
         char d[700];
-        snprintf(d, sizeof d, "Your Discord profile shows that you're playing, the place Mario is in, whether he's in "
-                              "a battle, and how long you've played.\n\nNeeds the Discord app running on this "
-                              "computer: Pluck tells it, and nothing else. Turning this off clears it at "
-                              "once.\n\n%s", discord_status_text());
+        snprintf(d, sizeof d, "Your Discord profile shows which game you're playing, and for how long.\n\nNeeds the "
+                              "Discord app running on this computer: Pluck tells it, and nothing else. Turning this "
+                              "off clears it at once.\n\n%s", discord_status_text());
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
     }
 #endif
     opt_end();
 }
 static void cheat_files_section(void);
-static void tab_cheats_origami(void) {  // (runtime/hle/game.c cheats_frame)
+static void tab_cheats_pikmin(void) {
     opt_begin("##cheats", ImGui::GetFontSize() / 34);
-    opt_section("Mario");
-    if (opt_toggle("Infinite HP", &g_settings.cheat_inf_hp, false,
-                   "Mario's HP stays at its most: damage in battles and out of them takes nothing that lasts."))
-        settings_save();
-    if (opt_toggle("Max coins", &g_settings.cheat_max_coins, false,
-                   "999,999 coins, kept full while it's on. They stay in your save once saved."))
-        settings_save();
-    if (opt_toggle("Infinite confetti", &g_settings.cheat_inf_confetti, false,
-                   "The confetti bag stays full: throwing confetti to fill holes doesn't empty it."))
-        settings_save();
-    if (opt_toggle("Infinite ring time", &g_settings.cheat_inf_ring_time, false,
-                   "In battle, the ring's timer stands still: take as long as you like to line enemies up."))
-        settings_save();
-    if (opt_toggle("Infinite ring moves", &g_settings.cheat_inf_ring_moves, false,
-                   "In battle, ring moves don't run out: turn and slide the rings as often as you like. The turn "
-                   "ends when the ring's timer runs out (never, with Infinite ring time on too)."))
-        settings_save();
     cheat_files_section();
     opt_end();
 }
 
 static void tab_gameplay(void) {
-    if (!PRIME_OPTIONS) { tab_gameplay_origami(); return; }
+    if (!PRIME_OPTIONS) { tab_gameplay_pikmin(); return; }
     opt_begin("##gameplay", ImGui::GetFontSize() / 34);
     opt_section("Camera");
     {
@@ -1149,12 +1129,14 @@ static void tab_mods(void) {
     if (ImGui::IsWindowAppearing()) mods_scan();  // (the folder as it is when the tab opens)
     opt_begin("##mods", ImGui::GetFontSize() / 34);
     opt_section("Emulator mods");
-    static const char *how =
+    static char how[900];
+    snprintf(how, sizeof how,
         "Mods made for the Switch emulators (Ryujinx, yuzu and its successors) or a modded Switch: game file mods from "
         "GameBanana and similar sites, and Atmosphere cheat files.\n\nTo add one, open the mods folder (below) and "
         "unpack the mod's archive into a folder of its own there. Its romfs or cheats folder can be right inside that "
-        "folder, or where an archive for the Switch's SD card has it (atmosphere\\contents\\0100A3900C3E2000\\romfs); "
-        "Pluck finds it either way. Mods made for version 1.0.1 of Paper Mario: The Origami King.";
+        "folder, or where an archive for the Switch's SD card has it (atmosphere\\contents\\%016llX\\romfs); "
+        "Pluck finds it either way. Mods made for version %s of %s.",
+        (unsigned long long)title_now()->title_id, title_now()->version, title_now()->name);
     int n = mods_count(), move_from = -1, move_to = -1;  // (a move: after the rows - the row keeps its id, and the cursor)
     if (!n) opt_action("No mods in the mods folder", "", how, false);
     for (int i = 0; i < n; i++) {
@@ -1200,12 +1182,13 @@ static void tab_mods(void) {
     if (move_from >= 0) { mods_move(move_from, move_to); settings_save(); }
     if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in Pluck's folder: where mods go."))
         open_mods_folder();
+    if (!NVN_GAME) { opt_end(); return; }  // (below: textures loaded through NVN)
     opt_section("Texture mods");
     {   // (runtime/nvn/vulkan/texmods.c)
         char d[1100];
         snprintf(d, sizeof d,
                  "Draws image files from the mods folder in place of the game's own textures: texture packs made for "
-                 "Paper Mario: The Origami King. Each file is named after the texture it replaces, the way Dump textures "
+                 "this game. Each file is named after the texture it replaces, the way Dump textures "
                  "names them (tex_<size>_<name>), in any folders under mods. PNG, or DDS (BC1 to BC7: smaller and "
                  "faster for big packs); bigger than the original is fine. Packs for the GameCube or Wii game "
                  "(Dolphin's) don't fit Remastered's models.\n\nFrom the next start. Found: %d replacement texture%s.",
@@ -1229,7 +1212,7 @@ static void cheat_files_section(void) {
     char how[900];
     snprintf(how, sizeof how,
              "Atmosphere cheat files - the cheats made for a modded Switch and the emulators - in an emulator mod's "
-             "cheats folder (Mods tab), named %s for this game (version 1.0.1). Cheats that change memory work; "
+             "cheats folder (Mods tab), named %s for this game (its own version). Cheats that change memory work; "
              "those that change the game's code can't, as it's compiled ahead of time here.\n\nNew files are read "
              "when this tab opens; cheats run 12 times a second while you play.",
              atmo_cheats_file()[0] ? atmo_cheats_file() : "<build id>.txt");
@@ -1264,7 +1247,7 @@ static void cheat_files_section(void) {
 }
 
 static void tab_cheats(void) {
-    if (!PRIME_OPTIONS) { tab_cheats_origami(); return; }
+    if (!PRIME_OPTIONS) { tab_cheats_pikmin(); return; }
     opt_begin("##cheats", ImGui::GetFontSize() / 34);
     opt_section("Hints");
     {   // (settings.c g_hint_waits: the game's own, 1 s, 30 s, 1..30 min)
@@ -1337,7 +1320,7 @@ static void tab_audio(void) {
     if (opt_slider("Volume", &pct, 0, 200, 5, 100, "%g%%",
                    "The game's volume. 100% is the game's own level; above it, louder."))
         g_settings.volume = pct / 100.0f;
-    {   // (runtime/services/audio.c out_channels / speaker_layout)
+    if (NVN_GAME) {  // (runtime/services/audio.c out_channels / speaker_layout: the audio renderer's mix, not audout's)
         const char *outs[SPEAKERS_COUNT] = {"Auto", "Stereo", "5.1 surround", "7.1 surround"};
         int dev, out = audio_output_channels(&dev);  // (0 on the start screen: the game's sound isn't open yet)
         char now[200] = "", desc[1000];
@@ -1354,7 +1337,7 @@ static void tab_audio(void) {
                  "game has no 7.1 mix of its own).%s", now);
         opt_choice("Speakers", &g_settings.speakers, outs, SPEAKERS_COUNT, SPEAKERS_AUTO, desc);
     }
-    opt_toggle("Room reverb", &g_settings.reverb, true,
+    if (NVN_GAME) opt_toggle("Room reverb", &g_settings.reverb, true,
                "The game's echo in caves, ruins and big rooms.");
     // (LAS Recomp's "Movie audio" - Link's Awakening's opening and ending - isn't shown; pluck.ini movie_audio
     // still mutes Metroid Prime's movies, the game over one among them)
@@ -1580,7 +1563,7 @@ static void sticks_section(void) {
         ImGui::EndGroup();
     }
     hint("A stick inside its dead zone counts as let go: one that rests a little off its middle - most do - no longer "
-         "walks Mario or moves the camera. Past it the stick counts up from zero, so full tilt is still full. 5% to "
+         "moves anyone or the camera. Past it the stick counts up from zero, so full tilt is still full. 5% to "
          "start with; raise it if the dot stays lit with the stick let go, lower it if small moves are lost.");
     {   // (runtime/hle/input.c straight_snap)
         ImGui::TextUnformatted("Left stick straight ahead");
@@ -1590,7 +1573,7 @@ static void sticks_section(void) {
             g_settings.straight_deg = (int)lroundf(deg);
         if (ImGui::IsItemDeactivatedAfterEdit()) settings_save();
         hint("The left stick pushed within this angle of straight forward or back counts as dead straight (the wedges "
-             "in its picture): a stick in a round gate is rarely pushed exactly straight, so Mario drifts off the line "
+             "in its picture): a stick in a round gate is rarely pushed exactly straight, so you drift off the line "
              "he's walking. 8 to 10 degrees is about a GameCube stick's notch. Off: the stick as it is.");
     }
 }
@@ -1689,8 +1672,8 @@ static void tab_report(bool in_game) {
     }
 
     opt_section("Before you send it");
-    if (opt_check("My own copy of the game, v1.0.1", own_copy, "", "I set Pluck up from my own copy of Paper "
-                  "Mario: The Origami King with its version 1.0.1 update."))
+    if (opt_check("My own copy of the game, v1.1.0", own_copy, "", "I set Pluck up from my own copy of the game, with "
+                  "its version 1.1.0 update."))
         own_copy = !own_copy;
     if (opt_check("The log is from the problem's session", log_ok, "", "The log chosen above is from the play session "
                   "where the problem happened, not from a later start of Pluck."))
@@ -2334,10 +2317,10 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
     static const char *names[] = {"Video", "Audio", "Mods", "", "", "Cheats", "Gameplay", "Advanced", "Controls", "Quit",
                                   "Report a bug", "Achievements", "Completion", "Motion"};
     // Gameplay, Video, Audio, Controls, Mods, Cheats, Achievements, Completion, Report a bug, Quit
-    // (Motion, id 13: this game's own - the game's Motion Controls option, tab_motion)
+    // (Motion, id 13: Origami King's Motion Controls option - not these games')
     static const int order[] = {6, 0, 7, 1, 8, 13, 2, 5, 11, 12, 10, 9};  // (7, Advanced: was LAS Recomp's Cosmetics)
     for (int i : order)  // (Quit: in game only - the start screen has its own QUIT)
-        if ((i != 9 || !prelaunch) && (PRIME_OPTIONS || (i != 11 && i != 12)) && (i != 13 || !PRIME_OPTIONS))
+        if ((i != 9 || !prelaunch) && (PRIME_OPTIONS || (i != 11 && i != 12)) && i != 13)
             tabs[ntabs++] = {names[i], i, true};
     int cur = 0;  // g_tab / g_tab_request hold ids
     for (int i = 0; i < ntabs; i++) if (tabs[i].id == g_tab) cur = i;
@@ -2403,7 +2386,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
                 a.x += 2 * scale, b.x -= 2 * scale, b.y -= 3 * scale;
                 bool hot = lit || ImGui::IsItemHovered();
                 float cut = (b.y - a.y) * 0.32f;
-                ImVec4 fill = open ? theme::mp_fill_hot : hot ? ImVec4(0.16f, 0.26f, 0.46f, 0.88f) : theme::mp_fill;
+                ImVec4 fill = open ? theme::mp_fill_hot : hot ? ImVec4(0.09f, 0.27f, 0.26f, 0.90f) : theme::mp_fill;
                 if (!t.on) fill.w *= 0.45f;
                 tsplit.SetCurrentChannel(tdl, 0);
                 theme::chamfer_fill(tdl, a, b, cut, theme::u32(fill));
@@ -2515,9 +2498,7 @@ bool menu_window_header(float scale, ImFont *title_font, const char *title) {
         ImGui::SetCursorPosX((ww - tw) * 0.5f);
         ImVec2 tp = ImGui::GetCursorScreenPos();
         ImGui::Dummy(ImGui::CalcTextSize(title));
-        // (a paper cut-out, as the start screen's words: the logo's yellow to orange on white paper)
-        theme::paper_text(dl, ImGui::GetFont(), ImGui::GetFontSize(), tp, IM_COL32(255, 228, 90, 255),
-                          IM_COL32(246, 120, 28, 255), title, ImGui::GetFontSize() * 0.07f, 255, IM_COL32(112, 42, 8, 255));
+        pluck::glass_text(dl, ImGui::GetFont(), ImGui::GetFontSize(), tp, title, 0.8f);  // (as the start screen's words)
         ImVec2 ta = ImGui::GetItemRectMin(), tb = ImGui::GetItemRectMax();
         float y = (ta.y + tb.y) * 0.5f, gap = 26 * scale, wx = ImGui::GetWindowPos().x, edge = 96 * scale;
         ImU32 lc = theme::u32(theme::mp_line, 0.8f);

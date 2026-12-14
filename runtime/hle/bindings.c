@@ -258,17 +258,14 @@ static const char *const k_actions_classic[BIND_KEY_COUNT] = {
     "Move forward", "Move back", "Turn left", "Turn right", "Power Beam", "Ice Beam", "Plasma Beam", "Wave Beam",
     "Power Beam", "Wave Beam", "Ice Beam", "Plasma Beam", "Confirm (A)", "Go back (B)", "Speeds the game up",
 };
-// The Origami King's, in the words of its own button guides and hints (ui.msbt Hud_Guide_*, hint.msbt, battle.msbt:
-// the table showed Metroid Prime's above, as TTYD's did - its issue #1); left blank where the game names none
-static const char *const k_actions_origami[BIND_KEY_COUNT] = {
-    "Jump / Confirm", "Hammer / Back", "Ask Olivia", "Cheer (in battle)", "", "", "Sea Chart, Prof.'s Notes",
-    "Reset View", "", "Throw Confetti, Boost", "Menu", "Help", "", "", "", "Dig",
-    "Move", "Move", "Move", "Move", "", "", "", "",
+// Pikmin 1 and 2: left blank until the games' own names for them are read from their files
+static const char *const k_actions_pikmin[BIND_KEY_COUNT] = {
+    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Move", "Move", "Move", "Move", "", "", "", "",
     "", "", "", "", "Confirm (A)", "Go back (B)", "Speeds the game up",
 };
 const char *bind_input_action(int slot) {
     if (slot < 0 || slot >= BIND_KEY_COUNT) return "";
-    return !PRIME_OPTIONS ? k_actions_origami[slot] : (g_gc_on ? k_actions_classic : k_actions)[slot];
+    return !PRIME_OPTIONS ? k_actions_pikmin[slot] : (g_gc_on ? k_actions_classic : k_actions)[slot];
 }
 // The beam keys (X held, then the d-pad) are Metroid Prime's: hidden here and inert
 bool bind_slot_used(int slot) {

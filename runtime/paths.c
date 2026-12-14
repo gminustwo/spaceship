@@ -12,6 +12,7 @@
 #include <windows.h>
 #endif
 
+#include "title.h"
 #include "gamelib.h"
 #include "paths.h"
 #include "launcher_cli.h"
@@ -165,12 +166,16 @@ static const char *const GAME_FILES[] = {"exefs", "romfs", "romfs.src", "romfs.s
                                          GAMELIB_NAME ".id", ".gamebuild", ".extract", "extract.log", "xci_secure",
                                          "nso_raw", "update_pfs", ".DS_Store"};
 
-// game_dir must be <data root>/extracted, a real folder (a dev worktree's symlinked extracted/ is refused)
+// game_dir must be <data root>/extracted/<game>, real folders both (a dev checkout's links are refused)
 static bool game_dir_ok(const char *game_dir) {
-    char want[1100], got[1100];
-    snprintf(want, sizeof want, "%s" SEP "extracted", g_root);
-    if (!g_root[0] || is_link(game_dir) || !resolve(game_dir, got, sizeof got)) return false;
-    return path_eq(want, got);
+    char all[1100], want[1200], got[1100];
+    snprintf(all, sizeof all, "%s" SEP "extracted", g_root);
+    if (!g_root[0] || is_link(all) || is_link(game_dir) || !resolve(game_dir, got, sizeof got)) return false;
+    for (int i = 0; i < TITLE_COUNT; i++) {
+        snprintf(want, sizeof want, "%s" SEP "%s", all, k_titles[i].key);
+        if (path_eq(want, got)) return true;
+    }
+    return false;
 }
 
 bool rt_remove_game_file(const char *game_dir, const char *name) {
@@ -192,7 +197,7 @@ bool rt_remove_game_file(const char *game_dir, const char *name) {
 
 bool rt_remove_game_files(const char *game_dir) {
     if (!game_dir_ok(game_dir)) {
-        fprintf(stderr, "[paths] refusing to delete game files in %s (not <data root>/extracted)\n", game_dir);
+        fprintf(stderr, "[paths] refusing to delete game files in %s (not <data root>/extracted/<game>)\n", game_dir);
         return false;
     }
     bool ok = true;
@@ -361,11 +366,14 @@ static bool copy_plain(const char *src, const char *dst) {  // a file or folder 
 
 void rt_copy_saves(const char *from, bool settings) {
     char p[1100];
-    const char *save = "user" SEP "save";  // (an earlier copy's: in its user/, or before 2026-11-29 next to it)
-    snprintf(p, sizeof p, "%s" SEP "user" SEP "save", from);
-    if (!is_dir(p)) snprintf(p, sizeof p, "%s" SEP "save", from);
-    if (is_dir(p) && !empty_dir(p) && empty_dir(save))
-        fprintf(stderr, "[paths] saves from %s: %s\n", from, copy_plain(p, save) ? "copied" : "not all copied");
+    for (int i = 0; i < TITLE_COUNT; i++) {  // (each game's)
+        char save[128];
+        snprintf(save, sizeof save, "user" SEP "%s" SEP "save", k_titles[i].key);
+        snprintf(p, sizeof p, "%s" SEP "%s", from, save);
+        if (!is_dir(p) || empty_dir(p) || !empty_dir(save)) continue;
+        mkdirs(save);
+        fprintf(stderr, "[paths] %s's saves from %s: %s\n", k_titles[i].port, from, copy_plain(p, save) ? "copied" : "not all copied");
+    }
     // the shaders it has seen (an update: Video > Pre-load shaders replays them from the record; the SPIR-V and the
     // driver's pipeline cache keep what this version translates the same way from being built again)
     static const char *const caches[] = {"cache/shaders.bin", "cache/spirv", "cache/vk_pipelines.bin"};

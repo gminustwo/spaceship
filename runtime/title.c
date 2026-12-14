@@ -10,12 +10,13 @@
 // mixes their sound. Both were built with the same SDK (14.3.0), so they share the SDK module's generated code.
 const Title k_titles[TITLE_COUNT] = {
     [TITLE_PIKMIN1] = {"pluck1", "Pluck 1", "Pikmin 1", "1.1.0", 0x0100AA80194B0000ull,
-                       {0x3a, 0x8e, 0x74, 0x4d, 0x8f, 0x65, 0xcd, 0xea}, "pikmin1"},
+                       {0x3a, 0x8e, 0x74, 0x4d, 0x8f, 0x65, 0xcd, 0xea}, false, "pikmin1"},
     [TITLE_PIKMIN2] = {"pluck2", "Pluck 2", "Pikmin 2", "1.1.0", 0x0100D680194B2000ull,
-                       {0x9a, 0x25, 0x7f, 0xab, 0x83, 0x44, 0x42, 0x14}, "pikmin2"},
+                       {0x9a, 0x25, 0x7f, 0xab, 0x83, 0x44, 0x42, 0x14}, false, "pikmin2"},
 };
 
 static int g_index = -1;
+static bool g_given;
 
 int title_find(const char *key) {
     for (int i = 0; key && i < TITLE_COUNT; i++)
@@ -32,7 +33,8 @@ int title_index(void) {
 }
 
 const Title *title_now(void) { return &k_titles[title_index()]; }
-void title_set(int index) { if (index >= 0 && index < TITLE_COUNT) g_index = index; }
+void title_set(int index) { if (index >= 0 && index < TITLE_COUNT) g_index = index, g_given = true; }
+bool title_given(void) { return g_given || title_find(getenv("LARECOMP_TITLE")) >= 0; }
 
 const char *title_root(int index) {
     static char root[TITLE_COUNT][64];

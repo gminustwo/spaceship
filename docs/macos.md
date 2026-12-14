@@ -1,6 +1,6 @@
 # Pluck on macOS (Apple Silicon)
 
-Status: **builds** (v0.1.3's dmg, 2026-12-08, built on an M3 Max with macOS 27); not yet run with The Origami King
+Status: not built for Pluck yet (these are the steps of the port it started from)
 on a Mac. The renderer and the Mac support come from PrimeRecomp, which plays on Apple Silicon. Intel Macs aren't
 supported: the game code is built for Apple Silicon.
 
