@@ -88,10 +88,8 @@ static void game_ff_frame(void) {
 void game_pace_present(int interval) {
     static int once;
     game_ff_frame();
-    {   extern void movie_skip_frame(uint64_t buttons);  // runtime/hle/movie.c: Start or A ends a movie playing
-        extern _Atomic uint64_t g_input_buttons;
-        movie_skip_frame(g_input_buttons);
-    }
+    // (not movie.c's movie_skip_frame: these games' HD videos are only the picture of the original's movie, which keeps the
+    // time, the sound and the subtitles - ended by itself, the picture stood still under them. They skip movies themselves.)
     if (!once++) {
         extern KThread *kernel_current_thread(void);
         KThread *t = kernel_current_thread();

@@ -1,3 +1,4 @@
+#include "title.h"
 #include "launcher_cli.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,11 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         else if (!strcmp(a, "--play")) o->play = true;
         else if (!strcmp(a, "--preload-shaders")) o->preload = true;
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) o->help = true;
+        else if (!strncmp(a, "--title=", 8)) {  // (which game: runtime/title.c)
+            int t = title_find(a + 8);
+            if (t < 0) { fprintf(stderr, "No such game: %s. See --help.\n", a + 8); return 2; }
+            title_set(t);
+        }
         else {
             static const char *const names[] = {"--game", "--data-root", "--done"};
             char *paths[] = {o->game, o->data_root, o->done};
@@ -94,15 +100,16 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
     }
     FILE *f = fopen(path, "wb");
     if (!f) return false;
-    bool ok = fprintf(f, "StarshipRecomp %s: Paper Mario: The Origami King is set up.\n", version ? version : "") > 0;
+    bool ok = fprintf(f, "StarshipRecomp %s: %s is set up.\n", version ? version : "", title_now()->name) > 0;
     return fclose(f) == 0 && ok;
 }
 
 void app_cli_help(void) {
     puts("StarshipRecomp\n"
+         "  --title=<game>       pikmin1 (the default) or pikmin2.\n"
          "  --prepare --game=<folder or .nup>\n"
-         "      Set up Paper Mario: The Origami King v1.0.1 from its extracted exefs and romfs folders, or its .nup\n"
-         "      package, without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
+         "      Set up that game (v1.1.0) from its extracted exefs and romfs folders, or its .nup package,\n"
+         "      without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
          "      starshiprecomp-setup.log in the data folder.\n"
          "  --play               Start the prepared game directly.\n"
          "  --preload-shaders    Preload shaders, then play.\n"

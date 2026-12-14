@@ -17,6 +17,7 @@
 #define R_TIMEOUT 0xEA01
 #define R_CANCELLED 0xEC01
 #define R_INVALID_HANDLE 0xE401
+#define R_OUT_OF_RANGE 0xEE01
 #define R_INVALID_STATE 0xFA01
 #define R_INVALID_ADDRESS 0xCC01
 #define R_NOT_FOUND 0xF201
@@ -596,10 +597,15 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
                 plat_print_backtrace();
             }
     }
+    // The objects are looked up once, as the Switch's kernel does: a handle closed during the wait doesn't end it (a
+    // thread joined and destroyed by another while this one waits for it too: Pikmin 2, skipping its opening movie).
+    KObject *objs[0x40];  // (ArgumentHandleCountMax; objects are never freed)
+    if (count < 0 || count > 0x40) { r = R_OUT_OF_RANGE; goto out; }
+    for (int i = 0; i < count; i++)
+        if (!(objs[i] = handle_get(hs[i]))) { r = R_INVALID_HANDLE; goto out; }
     for (;;) {
         for (int i = 0; i < count; i++) {
-            KObject *o = handle_get(hs[i]);
-            if (!o) { r = R_INVALID_HANDLE; goto out; }
+            KObject *o = objs[i];
             if (o->signaled) { *index = i; r = R_OK; goto out; }
         }
         if (timeout == 0) { r = R_TIMEOUT; goto out; }  // (before the cancel: a poll leaves it for the next real wait)
