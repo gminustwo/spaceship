@@ -287,10 +287,10 @@ static bool copy_dir(Dir *d, const char *dst, uint64_t *done, uint64_t total, vo
 // Each game's own files: names and sizes only
 typedef struct { const char *path; unsigned long long size; } GameFile;
 static const GameFile k_files_pikmin1[] = {
-#include "romfs_files_pikmin1.inc"
+#include "romfs_files_pluck1.inc"
 };
 static const GameFile k_files_pikmin2[] = {
-#include "romfs_files_pikmin2.inc"
+#include "romfs_files_pluck2.inc"
 };
 static const struct { const GameFile *files; int n; } k_game_files[TITLE_COUNT] = {
     [TITLE_PIKMIN1] = {k_files_pikmin1, (int)(sizeof k_files_pikmin1 / sizeof *k_files_pikmin1)},

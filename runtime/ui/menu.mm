@@ -543,7 +543,7 @@ static void tab_display(void) {
     }
     opt_toggle("Show FPS", &g_settings.show_fps, false,
                "Shows the frame rate in the top right corner, and below it what each frame takes, in milliseconds: "
-               "GAME the game's world update, RENDER the game's drawing and StarshipRecomp's translation of it (the "
+               "GAME the game's world update, RENDER the game's drawing and Pluck's translation of it (the "
                "CPU), GPU the graphics card's work. The largest is what holds the frame rate back - a frame at 60 "
                "fps has 16.7 ms.");
     {   // (runtime/hle/game.c game_frame_rate, rt_mod MOD_FPS60 / MOD_FPS_FREE: tools/patches.py VARIANTS)
@@ -652,7 +652,7 @@ static void tab_display(void) {
                "Works out the game's lighting at up to twice the Switch's resolution each way, so lit edges follow the "
                "shapes instead of stepping along in the Switch's larger pixels. Costs some graphics card time above "
                "900 lines: turn it off if the frame rate drops. Not used on integrated graphics (the Steam Deck's).");
-    // NVIDIA DLSS (runtime/nvn/dlss.h): offered when starshiprecomp_ngx.dll is next to the executable (Windows) or it was
+    // NVIDIA DLSS (runtime/nvn/dlss.h): offered when pluck_ngx.dll is next to the executable (Windows) or it was
     // built in (Linux); it takes over from the upscaler and anti-aliasing below, which stay for when it can't run
     bool dl_on = false;
     if (dlss_compiled() && game_temporal_upscalers()) {
@@ -774,7 +774,7 @@ extern "C" const char *motion_direct(void);
 // Gameplay: Metroid Prime's own options (runtime/hle/game.c, motion.c), live
 // The Advanced tab (Eden's Graphics > Advanced and Extras, where they mean something for a recompiled game): the
 // present mode, texture filtering, the GPU's clocks, the graphics API, shaders. (Not here: Eden's GPU / DMA
-// accuracy, extended dynamic state, reactive flushing and its other emulation switches - StarshipRecomp runs the game's
+// accuracy, extended dynamic state, reactive flushing and its other emulation switches - Pluck runs the game's
 // code itself, there's nothing to emulate there; Fast GPU Time - TTYD never times its GPU work, so a faster-looking
 // GPU changes nothing; Memory Layout - see runtime/kernel.c GetInfo 6.)
 static void tab_advanced(void) {
@@ -814,7 +814,7 @@ static void tab_advanced(void) {
         for (int i = 0; i < 3; i++) if (ct_v[i] == g_settings.compact_textures) ci = i;
         if (opt_choice("Compact textures", &ci, ct, 3, 0,
                        "The game's textures are stored in a format (ASTC) most PC graphics cards can't read, so "
-                       "StarshipRecomp unpacks them - to 16 times their size. On: they're packed again into one your card "
+                       "Pluck unpacks them - to 16 times their size. On: they're packed again into one your card "
                        "reads (BC7), a quarter of the memory, for a very small loss of detail in a few of them. Auto: on "
                        "for integrated graphics such as the Steam Deck's, whose memory is shared with the rest of the "
                        "system (on the Deck, Toad Town's textures take about 0.8 GB instead of 2.9 GB), and for graphics "
@@ -839,10 +839,10 @@ static void tab_advanced(void) {
         for (int i = 0; i < 3; i++) if (api_v[i] == g_settings.renderer) ai = i;
         char d[700];
         snprintf(d, sizeof d,
-                 "How StarshipRecomp talks to your graphics card. Vulkan runs best and has every feature. OpenGL is for "
+                 "How Pluck talks to your graphics card. Vulkan runs best and has every feature. OpenGL is for "
                  "graphics cards and drivers without Vulkan (such as the GeForce GTX 400 / 500 series): it runs the "
                  "same game, without HDR, NVIDIA DLSS or AMD FSR 3 / 4, and needs OpenGL 4.5. Auto: Vulkan where it "
-                 "works, else OpenGL.\n\nApplies the next time StarshipRecomp starts.\n\nIn use: %s", vk_api_status());
+                 "works, else OpenGL.\n\nApplies the next time Pluck starts.\n\nIn use: %s", vk_api_status());
         if (opt_choice("Graphics API", &ai, api, 3, 0, d)) g_settings.renderer = api_v[ai];
     }
 #endif
@@ -852,7 +852,7 @@ static void tab_advanced(void) {
         char d[900];
         snprintf(d, sizeof d,
                  "Builds the game's shaders while the start screen is up: everything you've already seen, and the "
-                 "shaders of the rest of the game that come with StarshipRecomp (their code read from your own game "
+                 "shaders of the rest of the game that come with Pluck (their code read from your own game "
                  "files). Without it, a shader is built the first time it's needed in a session, and whatever uses it "
                  "is missing for a moment - the pop-in and hitch as you walk into a room.\n\nThe first start takes a "
                  "while longer (a minute or more on a Steam Deck; B plays at once, the rest loads while you play), "
@@ -918,7 +918,7 @@ static void tab_gameplay_origami(void) {
         char d[700];
         snprintf(d, sizeof d, "Your Discord profile shows that you're playing, the place Mario is in, whether he's in "
                               "a battle, and how long you've played.\n\nNeeds the Discord app running on this "
-                              "computer: StarshipRecomp tells it, and nothing else. Turning this off clears it at "
+                              "computer: Pluck tells it, and nothing else. Turning this off clears it at "
                               "once.\n\n%s", discord_status_text());
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
     }
@@ -1000,7 +1000,7 @@ static void tab_gameplay(void) {
         char d[700];
         snprintf(d, sizeof d, "Your Discord profile shows what you're playing: the world Samus is in, your item "
                               "percentage and how long you've played, as games with Discord support do.\n\n"
-                              "Needs the Discord app running on this computer: StarshipRecomp tells it, and nothing "
+                              "Needs the Discord app running on this computer: Pluck tells it, and nothing "
                               "else. Turning this off clears it at once.\n\n%s", discord_status_text());
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
     }
@@ -1154,7 +1154,7 @@ static void tab_mods(void) {
         "GameBanana and similar sites, and Atmosphere cheat files.\n\nTo add one, open the mods folder (below) and "
         "unpack the mod's archive into a folder of its own there. Its romfs or cheats folder can be right inside that "
         "folder, or where an archive for the Switch's SD card has it (atmosphere\\contents\\0100A3900C3E2000\\romfs); "
-        "StarshipRecomp finds it either way. Mods made for version 1.0.1 of Paper Mario: The Origami King.";
+        "Pluck finds it either way. Mods made for version 1.0.1 of Paper Mario: The Origami King.";
     int n = mods_count(), move_from = -1, move_to = -1;  // (a move: after the rows - the row keeps its id, and the cursor)
     if (!n) opt_action("No mods in the mods folder", "", how, false);
     for (int i = 0; i < n; i++) {
@@ -1198,7 +1198,7 @@ static void tab_mods(void) {
         }
     }
     if (move_from >= 0) { mods_move(move_from, move_to); settings_save(); }
-    if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in StarshipRecomp's folder: where mods go."))
+    if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in Pluck's folder: where mods go."))
         open_mods_folder();
     opt_section("Texture mods");
     {   // (runtime/nvn/vulkan/texmods.c)
@@ -1356,7 +1356,7 @@ static void tab_audio(void) {
     }
     opt_toggle("Room reverb", &g_settings.reverb, true,
                "The game's echo in caves, ruins and big rooms.");
-    // (LAS Recomp's "Movie audio" - Link's Awakening's opening and ending - isn't shown; starshiprecomp.ini movie_audio
+    // (LAS Recomp's "Movie audio" - Link's Awakening's opening and ending - isn't shown; pluck.ini movie_audio
     // still mutes Metroid Prime's movies, the game over one among them)
     opt_section("Controller");
     opt_toggle("Rumble", &g_settings.rumble, true, "The game's rumble on the controller (missiles, damage...).");
@@ -1380,7 +1380,7 @@ static void tab_audio(void) {
     opt_end();
 }
 
-// Quit: back to the start screen (the game reboots to it - StarshipRecomp's own since 2026-10-23; e12a7f6 had a
+// Quit: back to the start screen (the game reboots to it - Pluck's own since 2026-10-23; e12a7f6 had a
 // "Restart Game" here while it was still LAS Recomp's) or out to the desktop. Each asks first (progress since the
 // last save is lost); B / Esc or Cancel backs out.
 extern "C" void rt_request_reboot(int kind);  // runtime/main.c (RT_REBOOT_TITLE = 2: the start screen)
@@ -1417,7 +1417,7 @@ static void sync_rows(void) {
     const char *keep_d = "This device's save goes up to the server; your other devices get it at their next start. The "
                          "server keeps the other save in its history.";
     const char *use_d = "The server's save replaces this device's at the next start (Quit to Start Screen, or start "
-                        "StarshipRecomp again); this device's is kept as a copy in user/save-sync/backups. Until then, "
+                        "Pluck again); this device's is kept as a copy in user/save-sync/backups. Until then, "
                         "nothing goes up to the server.";
     if (!ask) {
         if (opt_action("Keep this device's save", "", keep_d)) ask = 1;
@@ -1438,8 +1438,8 @@ static void tab_quit(float scale, bool in_game) {
         ask = 0;
     const char *lost = in_game ? "\n\nProgress since your last save is lost." : "";
     char d1[200], d2[200];
-    snprintf(d1, sizeof d1, "Leaves the game for the StarshipRecomp start screen (PLAY starts it again).%s", lost);
-    snprintf(d2, sizeof d2, "Closes StarshipRecomp.%s", lost);
+    snprintf(d1, sizeof d1, "Leaves the game for the Pluck start screen (PLAY starts it again).%s", lost);
+    snprintf(d2, sizeof d2, "Closes Pluck.%s", lost);
     opt_begin("##quit", scale);
     opt_section("Quit");
     if (!ask) {
@@ -1614,7 +1614,7 @@ static void open_file(const char *path) {  // (its own program: a text editor fo
 }
 
 static void tab_report(bool in_game) {
-    static ReportForm f;  // (kept while StarshipRecomp runs: closing the menu doesn't lose what was typed)
+    static ReportForm f;  // (kept while Pluck runs: closing the menu doesn't lose what was typed)
     static bool own_copy, log_ok, setup_filled, shot_test = getenv("LARECOMP_REPORT_TEST") != NULL;
     static int log_sel = -1, was_state = -1;
     if (!setup_filled) {
@@ -1658,7 +1658,7 @@ static void tab_report(bool in_game) {
     text_row("What happened", f.what, sizeof f.what, "What you saw or heard, and what you expected instead.");
     text_row("Where and how", f.where, sizeof f.where, "Where, and how to make it happen: the area (the banner names it when you "
              "enter) or the menu, battle, cutscene or start screen, and the moment. Does it happen every time? The steps to get there help a lot.");
-    text_row("Your setup", f.setup, sizeof f.setup, "Filled in from what StarshipRecomp knows: your controller, whether you "
+    text_row("Your setup", f.setup, sizeof f.setup, "Filled in from what Pluck knows: your controller, whether you "
              "started it from Steam, your display, the frame rate, HDR, the upscaler, mods and your graphics card. Add your "
              "CPU, the aspect ratio you play at, or anything else that may matter.");
 
@@ -1674,26 +1674,26 @@ static void tab_report(bool in_game) {
         std::string which = logs[i].this_run ? "the log of the session you're in now"
                                              : "last written " + when_text(logs[i].modified);
         snprintf(desc, sizeof desc, "%s - %s. Send the log of the session where the problem happened: every start of "
-                 "StarshipRecomp writes a new log, named by the date and time it started, and the newest 10 are kept - "
+                 "Pluck writes a new log, named by the date and time it started, and the newest 10 are kept - "
                  "after a crash or a freeze, pick the session it happened in. It's sent along with the report, always, "
                  "with your home folder written as ~ in it.", logs[i].name, which.c_str());
         if (opt_radio(label, log_sel == i, desc)) log_sel = i;
     }
     if (!nlogs) {
         opt_disable_next();
-        opt_action("No log found", "", "StarshipRecomp writes no log file in this run (it was started from a terminal, or "
+        opt_action("No log found", "", "Pluck writes no log file in this run (it was started from a terminal, or "
                    "with what it prints sent elsewhere), and there's none from an earlier run. A report can't be sent "
-                   "without one: start StarshipRecomp the usual way, make the problem happen, then report it.");
+                   "without one: start Pluck the usual way, make the problem happen, then report it.");
     } else if (opt_action("Open the log", "", "Opens the chosen log, so you can see what's sent.")) {
         open_file(logs[log_sel].path);
     }
 
     opt_section("Before you send it");
-    if (opt_check("My own copy of the game, v1.0.1", own_copy, "", "I set StarshipRecomp up from my own copy of Paper "
+    if (opt_check("My own copy of the game, v1.0.1", own_copy, "", "I set Pluck up from my own copy of Paper "
                   "Mario: The Origami King with its version 1.0.1 update."))
         own_copy = !own_copy;
     if (opt_check("The log is from the problem's session", log_ok, "", "The log chosen above is from the play session "
-                  "where the problem happened, not from a later start of StarshipRecomp."))
+                  "where the problem happened, not from a later start of Pluck."))
         log_ok = !log_ok;
     if (opt_check("I looked at the open issues", f.checked_issues, "", "This problem isn't on the open issues yet "
                   "(See the open issues, below, opens them in your browser). If it is, add to that one on GitHub instead."))
@@ -1715,8 +1715,8 @@ static void tab_report(bool in_game) {
     if (!log_ok) missing += "\n- the log check";
     static const char *const sign_desc = "The report goes on the project's GitHub Issues under your own GitHub account, "
         "so GitHub tells you when someone replies, and you can add screenshots or a video to it. Signing in shows a code: "
-        "StarshipRecomp opens github.com/login/device in your browser (or open it on your phone) - enter the code there and "
-        "authorize StarshipRecomp. No GitHub account? Making one is free. The sign-in is kept only until StarshipRecomp closes.";
+        "Pluck opens github.com/login/device in your browser (or open it on your phone) - enter the code there and "
+        "authorize Pluck. No GitHub account? Making one is free. The sign-in is kept only until Pluck closes.";
     if (!report_available()) {
         opt_disable_next();
         opt_action("Sign in with GitHub", "", "Sending from here isn't set up in this build. Use the form on GitHub, "
@@ -1732,7 +1732,7 @@ static void tab_report(bool in_game) {
         char desc[700];
         long left = (long)(rs.code_expires - time(NULL));
         snprintf(desc, sizeof desc, "Go to %s (in your browser, or on your phone), enter this code and authorize "
-                 "StarshipRecomp.%s It works for %ld more minutes. Select this to open the page again.", rs.verify_url,
+                 "Pluck.%s It works for %ld more minutes. Select this to open the page again.", rs.verify_url,
                  clipped ? " The code is on the clipboard too." : "", left > 0 ? (left + 59) / 60 : 0);
         if (opt_action("Enter this code on GitHub", rs.user_code, desc)) SDL_OpenURL(rs.verify_url);
         if (opt_action("Cancel sign-in", "", "Stops signing in.")) report_sign_in_cancel();
@@ -1750,7 +1750,7 @@ static void tab_report(bool in_game) {
             report_send(&f);
         }
         if (opt_action("Sign out", rs.login[0] ? rs.login : "", "Forgets the GitHub sign-in now (it's forgotten anyway "
-                       "when StarshipRecomp closes)."))
+                       "when Pluck closes)."))
             report_sign_out();
     } else if (rs.state == REP_SENDING) {
         opt_disable_next();

@@ -1,8 +1,8 @@
-# StarshipRecomp
+# Pluck
 
-**StarshipRecomp** (working name) runs *Pikmin 1* and *Pikmin 2* (Nintendo Switch, 2023) natively on a PC: the games'
-code is statically recompiled, and their own Vulkan drawing runs on the computer's graphics driver. *Pikmin 3 Deluxe*
-is planned.
+**Pluck** runs *Pikmin 1* and *Pikmin 2* (Nintendo Switch, 2023) natively on a PC, as **Pluck 1** and **Pluck 2**: the games'
+code is statically recompiled, and their own Vulkan drawing runs on the computer's graphics driver. **Pluck 3** (*Pikmin 3
+Deluxe*) is planned.
 
 > **No game files are included.** You need your own copies, version **1.1.0** of each (the game with its update),
 > extracted: a folder holding `exefs` and `romfs`. Nothing from the games is in this repository.
@@ -12,14 +12,14 @@ of Repose), with sound, movies and saves. The start screen and menus are still t
 
 ## Building and running (Windows)
 
-[docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools. With the games in `extracted/pikmin1/` and
-`extracted/pikmin2/`:
+[docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools. With the games in `extracted/pluck1/` and
+`extracted/pluck2/`:
 
     make gen-all    # recompiles the games' code into generated/
     make games      # the program and each game's library, in build/
-    build/starshiprecomp.exe --play --title=pikmin1    # or pikmin2
+    build/pluck.exe --play --title=pluck1    # or pluck2
 
-Saves are in `user/<game>/save`, settings in `user/starshiprecomp.ini`.
+Saves are in `user/<game>/save`, settings in `user/pluck.ini`.
 
 ## How it works
 

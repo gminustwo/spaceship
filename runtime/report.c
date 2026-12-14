@@ -1,8 +1,8 @@
-// Bug reports sent from StarshipRecomp to its GitHub Issues (Settings: the Report a bug tab, runtime/ui/menu.mm).
+// Bug reports sent from Pluck to its GitHub Issues (Settings: the Report a bug tab, runtime/ui/menu.mm).
 //
 // The player signs in with their own GitHub account through GitHub's device flow - a code shown in the tab, entered at
-// github.com/login/device (in the browser StarshipRecomp opens, or on a phone) - so the report is theirs: GitHub tells
-// them of the replies, and they can add screenshots to it. The sign-in is kept in memory only, until StarshipRecomp
+// github.com/login/device (in the browser Pluck opens, or on a phone) - so the report is theirs: GitHub tells
+// them of the replies, and they can add screenshots to it. The sign-in is kept in memory only, until Pluck
 // closes: nothing of it is written anywhere (the log doesn't name the account either).
 //
 // A report always carries its log, so a bug report sent from here can't come without one: the log chosen (one of the
@@ -16,8 +16,8 @@
 // those).
 //
 // The GitHub App it signs in to: REPORT_CLIENT_ID below (a client id isn't a secret), registered with Device Flow
-// enabled, Issues: read and write on gminustwo/starshiprecomp (installed there) and Gists: read and write for the user;
-// STARSHIP_GITHUB_CLIENT_ID overrides it. Tests: STARSHIP_REPORT_REPO=<owner>/<repo> sends to another repository.
+// enabled, Issues: read and write on gminustwo/pluck (installed there) and Gists: read and write for the user;
+// PLUCK_GITHUB_CLIENT_ID overrides it. Tests: PLUCK_REPORT_REPO=<owner>/<repo> sends to another repository.
 #include "report.h"
 
 #include <SDL3/SDL.h>
@@ -42,9 +42,9 @@
 #include "update.h"
 
 #ifndef REPORT_CLIENT_ID
-#define REPORT_CLIENT_ID ""  // (GitHub App "StarshipRecomp bug reports"; empty: the tab offers the form on GitHub instead)
+#define REPORT_CLIENT_ID ""  // (GitHub App "Pluck bug reports"; empty: the tab offers the form on GitHub instead)
 #endif
-#define REPORT_REPO "gminustwo/starshiprecomp"
+#define REPORT_REPO "gminustwo/pluck"
 #define LOG_MAX (10 * 1024 * 1024)  // a log sent: at most this much (a bigger one: its start and its end)
 
 extern const char *rt_version(void);     // runtime/ui/launcher.mm
@@ -59,14 +59,14 @@ static bool g_cancel;         // the sign-in was cancelled (g_lock)
 static int g_seq;             // (curl's files: one name each)
 
 const char *report_repo(void) {
-    const char *e = getenv("STARSHIP_REPORT_REPO");
+    const char *e = getenv("PLUCK_REPORT_REPO");
     if (!e || !*e) return REPORT_REPO;
     for (const char *c = e; *c; c++)  // (owner/repo characters only: it goes into a URL)
         if (!(SDL_isalnum((unsigned char)*c) || *c == '-' || *c == '_' || *c == '.' || *c == '/')) return REPORT_REPO;
     return e;
 }
 static const char *client_id(void) {
-    const char *e = getenv("STARSHIP_GITHUB_CLIENT_ID");
+    const char *e = getenv("PLUCK_GITHUB_CLIENT_ID");
     return e && *e ? e : REPORT_CLIENT_ID;
 }
 bool report_available(void) {  // (and curl to send with: Android has none)
@@ -247,7 +247,7 @@ static bool http(const char *method, const char *url, const char *form, const ch
     FILE *f = fopen(cfg, "wb");
     if (!f) return false;
     fputs("silent\nshow-error\nmax-time = 120\n", f);
-    cfg_put(f, "user-agent", "StarshipRecomp-report");
+    cfg_put(f, "user-agent", "Pluck-report");
     cfg_put(f, "url", url);
     cfg_put(f, "request", method);
     bool api = !strncmp(url, "https://api.github.com/", 23);
@@ -427,13 +427,13 @@ int report_logs(ReportLog out[REPORT_MAX_LOGS]) {
     } else {  // (what this session prints goes elsewhere: the earlier sessions' logs, where they're written)
         snprintf(dir, sizeof dir, "%s/user/logs", rt_data_root());
     }
-    // every starshiprecomp_<date>_<time>.log there; the names sort by when their sessions started
+    // every pluck_<date>_<time>.log there; the names sort by when their sessions started
     static ReportLog all[64];
     int n = 0;
     DIR *d = opendir(dir);
     for (struct dirent *e; d && (e = readdir(d)) && n < 64;) {
         size_t l = strlen(e->d_name);
-        if (strncmp(e->d_name, "starshiprecomp_", 14) || l < 18 || l >= sizeof all[0].name || strcmp(e->d_name + l - 4, ".log"))
+        if (strncmp(e->d_name, "pluck_", 14) || l < 18 || l >= sizeof all[0].name || strcmp(e->d_name + l - 4, ".log"))
             continue;
         ReportLog *r = &all[n];
         memset(r, 0, sizeof *r);
@@ -447,7 +447,7 @@ int report_logs(ReportLog out[REPORT_MAX_LOGS]) {
             const char *cn = cb > cs ? cb + 1 : cs ? cs + 1 : cur;
             r->this_run = !strcmp(cn, e->d_name);
         }
-        int y, mo, dd, h, mi;  // ("starshiprecomp_2026-12-04_09-56-39.log" -> "Dec 04, 09:56")
+        int y, mo, dd, h, mi;  // ("pluck_2026-12-04_09-56-39.log" -> "Dec 04, 09:56")
         static const char *const mon[12] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
         if (sscanf(e->d_name + 14, "%d-%d-%d_%d-%d", &y, &mo, &dd, &h, &mi) == 5 && mo >= 1 && mo <= 12)
             snprintf(r->started, sizeof r->started, "%s %02d, %02d:%02d", mon[mo - 1], dd, h, mi);
@@ -462,11 +462,11 @@ int report_logs(ReportLog out[REPORT_MAX_LOGS]) {
 
 // ------------------------------------------------------------------ the report
 // A source checkout's build, not a package: started from a folder with extracted/ (rt_dev_mode - as a release folder
-// is too, once its game files are set up) and no starshipgen shipped beside the program (packages bring it; the updater,
+// is too, once its game files are set up) and no pluckgen shipped beside the program (packages bring it; the updater,
 // runtime/update.c, tells them apart the same way)
 static bool from_source(void) {
     char p[1100];
-    return rt_dev_mode() && !rt_resource("starshipgen", NULL, p, sizeof p);
+    return rt_dev_mode() && !rt_resource("pluckgen", NULL, p, sizeof p);
 }
 
 const char *report_platform(void) {  // (the Bug report form's Platform options, word for word)
@@ -566,7 +566,7 @@ static void request_failed(const char *what, int st, const char *reply) {
         return;
     }
     if (!st) fail(REP_SIGNED_IN, "Couldn't reach GitHub to %s: check the internet connection and send it again.", what);
-    else fail(REP_SIGNED_IN, "GitHub didn't let StarshipRecomp %s (HTTP %d%s%s).", what, st, m[0] ? ": " : "", m);
+    else fail(REP_SIGNED_IN, "GitHub didn't let Pluck %s (HTTP %d%s%s).", what, st, m[0] ? ": " : "", m);
 }
 
 static void *send_thread(void *arg) {
@@ -600,7 +600,7 @@ static void *send_thread(void *arg) {
     const char *name = bs > slash ? bs + 1 : slash ? slash + 1 : f->log_path;
     Str req = {0};
     str_cat(&req, "{\"public\":false");
-    json_field(&req, "description", "StarshipRecomp log for a bug report", true);
+    json_field(&req, "description", "Pluck log for a bug report", true);
     str_cat(&req, ",\"files\":{\"");
     json_esc(&req, name, strlen(name));
     str_cat(&req, "\":{\"content\":\"");
@@ -631,21 +631,21 @@ static void *send_thread(void *arg) {
     set_step("Sending the report...");
     const char *v = rt_version();
     Str body = {0};
-    str_printf(&body, "### StarshipRecomp version\n\n%s\n\n### Platform\n\n%s\n\n### What happened?\n\n", *v == 'v' ? v + 1 : v,
+    str_printf(&body, "### Pluck version\n\n%s\n\n### Platform\n\n%s\n\n### What happened?\n\n", *v == 'v' ? v + 1 : v,
                report_platform());
     str_cat(&body, f->what);
     str_cat(&body, "\n\n### Where, and how to make it happen\n\n");
     str_cat(&body, f->where);
-    str_printf(&body, "\n\n### Session log (required)\n\n[%s](%s) - %s, %.0f KB, sent from StarshipRecomp ([its gist](%s); "
+    str_printf(&body, "\n\n### Session log (required)\n\n[%s](%s) - %s, %.0f KB, sent from Pluck ([its gist](%s); "
                "the home folder is written as ~ or %%USERPROFILE%% in it)\n\n### Your setup\n\n", name, raw_url, f->log_label,
                (double)((sent_bytes + 1023) / 1024), gist_url);
     str_cat(&body, f->setup[0] ? f->setup : "_No response_");
     str_printf(&body, "\n\n### Screenshots or video\n\n_No response_\n\n### Before you send it\n\n"
-               "- [X] I set StarshipRecomp up from my own copy of Paper Mario: The Origami King with its version 1.0.1 update\n"
+               "- [X] I set Pluck up from my own copy of Paper Mario: The Origami King with its version 1.0.1 update\n"
                "- [X] The log I attached is from the play session where the problem happened, not from a later start of "
-               "StarshipRecomp (I checked its date and time)\n"
+               "Pluck (I checked its date and time)\n"
                "- [%c] I looked at the open issues, and this one isn't there yet\n\n"
-               "<sub>Sent from StarshipRecomp's Report a bug tab.</sub>\n", f->checked_issues ? 'X' : ' ');
+               "<sub>Sent from Pluck's Report a bug tab.</sub>\n", f->checked_issues ? 'X' : ' ');
     Str issue = {0};
     str_cat(&issue, "{");
     json_field(&issue, "title", f->title, false);

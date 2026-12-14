@@ -1,4 +1,4 @@
-package io.github.starshiprecomp;
+package io.github.pluck;
 
 import org.libsdl.app.SDLActivity;
 

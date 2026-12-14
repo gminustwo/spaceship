@@ -174,7 +174,7 @@ void game_hooks_init(void) {  // (each boot, after dispatch_init)
 bool game_presence(char *details, size_t dcap, char *state, size_t scap) {
     extern uint64_t renderer_present_count(void);
     if (g_start_screen || !renderer_present_count()) return false;
-    snprintf(details, dcap, "%s", title_now()->name);
+    snprintf(details, dcap, "%s", title_now()->port);
     if (scap) state[0] = 0;
     return true;
 }

@@ -9,9 +9,9 @@
 // "Flipper" part draws what the games ask of the Wii's graphics chip with Vulkan (runtime/hle/gvk.c), and its DSP part
 // mixes their sound. Both were built with the same SDK (14.3.0), so they share the SDK module's generated code.
 const Title k_titles[TITLE_COUNT] = {
-    [TITLE_PIKMIN1] = {"pikmin1", "Pikmin 1", "1.1.0", 0x0100AA80194B0000ull,
+    [TITLE_PIKMIN1] = {"pluck1", "Pluck 1", "Pikmin 1", "1.1.0", 0x0100AA80194B0000ull,
                        {0x3a, 0x8e, 0x74, 0x4d, 0x8f, 0x65, 0xcd, 0xea}, "pikmin1"},
-    [TITLE_PIKMIN2] = {"pikmin2", "Pikmin 2", "1.1.0", 0x0100D680194B2000ull,
+    [TITLE_PIKMIN2] = {"pluck2", "Pluck 2", "Pikmin 2", "1.1.0", 0x0100D680194B2000ull,
                        {0x9a, 0x25, 0x7f, 0xab, 0x83, 0x44, 0x42, 0x14}, "pikmin2"},
 };
 

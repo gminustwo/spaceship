@@ -21,9 +21,9 @@ def load_manifest():
 class ManifestTests(unittest.TestCase):
     def test_one_file_starts_windows_and_linux(self):
         m = load_manifest()
-        self.assertEqual(m["repo"], "gminustwo/starshiprecomp")
+        self.assertEqual(m["repo"], "gminustwo/pluck")
         # The exe is tried first; the AppImage name is rebound by the launcher to the downloaded file.
-        self.assertEqual(m["start"]["program"], ["starshiprecomp.exe", "StarshipRecomp.AppImage"])
+        self.assertEqual(m["start"]["program"], ["pluck.exe", "Pluck.AppImage"])
         self.assertEqual(m["prepare"]["program"], m["start"]["program"])
 
     def test_done_is_the_file_the_game_writes(self):
@@ -65,17 +65,17 @@ class ManifestTests(unittest.TestCase):
             self.assertNotIn(word, text)
 
     def test_data_roots_match_the_game(self):
-        # runtime/paths.c: next to the exe on Windows, ~/.local/share/starshiprecomp on Linux. No --data-root is passed,
+        # runtime/paths.c: next to the exe on Windows, ~/.local/share/pluck on Linux. No --data-root is passed,
         # so the game picks the same folder the launcher reads.
         m = load_manifest()
         self.assertFalse(any("--data-root" in a for a in m["start"]["args"] + m["prepare"]["args"]))
-        self.assertEqual(m["saves"], ["{install}/save", "{local}/starshiprecomp/save"])
+        self.assertEqual(m["saves"], ["{install}/save", "{local}/pluck/save"])
         files = m["config"][0]["file"]
-        self.assertEqual(files[0], {"path": "{install}/starshiprecomp.ini", "if": "{install}/starshiprecomp.exe"})
-        self.assertEqual(files[-1], {"path": "{local}/starshiprecomp/starshiprecomp.ini"})
+        self.assertEqual(files[0], {"path": "{install}/pluck.ini", "if": "{install}/pluck.exe"})
+        self.assertEqual(files[-1], {"path": "{local}/pluck/pluck.ini"})
         for name in ("saves", "logs", "data"):
             places = m["folders"][name]
-            self.assertEqual(places[0]["if"], "{install}/starshiprecomp.exe")
+            self.assertEqual(places[0]["if"], "{install}/pluck.exe")
             self.assertNotIn("if", places[-1])
 
     def test_options_match_real_ini_keys(self):
@@ -133,9 +133,9 @@ class RuntimeTests(unittest.TestCase):
             values = [float(line.split(" ", 2)[1]) for line in progress]
             self.assertEqual(values, sorted(values))
             self.assertTrue(all(0 <= x < 1 for x in values))
-            log = data / "starshiprecomp-setup.log"
+            log = data / "pluck-setup.log"
             self.assertTrue(log.is_file())
-            self.assertFalse((data / ".starshiprecomp-setup-source").exists())
+            self.assertFalse((data / ".pluck-setup-source").exists())
             return log.read_text()
 
     def test_empty_folder_fails_without_window_or_save_changes(self):

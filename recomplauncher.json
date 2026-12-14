@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "StarshipRecomp",
-  "repo": "gminustwo/starshiprecomp",
+  "name": "Pluck",
+  "repo": "gminustwo/pluck",
   "inputs": [
     {
       "id": "base",
@@ -13,22 +13,22 @@
     }
   ],
   "prepare": {
-    "program": ["starshiprecomp.exe", "StarshipRecomp.AppImage"],
-    "args": ["--prepare", "--game={input:base}", "--done={data}/starshiprecomp.prepared"],
+    "program": ["pluck.exe", "Pluck.AppImage"],
+    "args": ["--prepare", "--game={input:base}", "--done={data}/pluck.prepared"],
     "label": "Preparing Paper Mario: The Origami King",
-    "done": ["{data}/starshiprecomp.prepared"]
+    "done": ["{data}/pluck.prepared"]
   },
   "start": {
-    "program": ["starshiprecomp.exe", "StarshipRecomp.AppImage"],
-    "args": ["--play", "--done={data}/starshiprecomp.prepared"]
+    "program": ["pluck.exe", "Pluck.AppImage"],
+    "args": ["--play", "--done={data}/pluck.prepared"]
   },
   "config": [
     {
       "id": "main",
       "format": "ini",
       "file": [
-        { "path": "{install}/user/starshiprecomp.ini", "if": "{install}/starshiprecomp.exe" },
-        { "path": "{local}/starshiprecomp/user/starshiprecomp.ini" }
+        { "path": "{install}/user/pluck.ini", "if": "{install}/pluck.exe" },
+        { "path": "{local}/pluck/user/pluck.ini" }
       ]
     }
   ],
@@ -91,7 +91,7 @@
       "id": "preload_shaders",
       "label": "Preload shaders",
       "group": "Video",
-      "help": "Build shaders before playing when starting from StarshipRecomp's start screen.",
+      "help": "Build shaders before playing when starting from Pluck's start screen.",
       "choices": [
         {"label": "Off", "set": {"preload_shaders": "0"}},
         {"label": "On", "set": {"preload_shaders": "1"}}
@@ -165,9 +165,9 @@
     },
     {
       "id": "check_updates",
-      "label": "Check for StarshipRecomp updates",
+      "label": "Check for Pluck updates",
       "group": "Updates",
-      "help": "Applies to StarshipRecomp's own start screen; RecompLauncher manages its updates independently.",
+      "help": "Applies to Pluck's own start screen; RecompLauncher manages its updates independently.",
       "choices": [
         {"label": "Off", "set": {"check_updates": "0"}},
         {"label": "On", "set": {"check_updates": "1"}}
@@ -189,19 +189,19 @@
   "groups": [
     { "id": "Cheats", "advanced": true }
   ],
-  "saves": ["{install}/user/save", "{local}/starshiprecomp/user/save"],
+  "saves": ["{install}/user/save", "{local}/pluck/user/save"],
   "folders": {
     "saves": [
-      { "path": "{install}/user/save", "if": "{install}/starshiprecomp.exe" },
-      { "path": "{local}/starshiprecomp/user/save" }
+      { "path": "{install}/user/save", "if": "{install}/pluck.exe" },
+      { "path": "{local}/pluck/user/save" }
     ],
     "logs": [
-      { "path": "{install}/user/logs", "if": "{install}/starshiprecomp.exe" },
-      { "path": "{local}/starshiprecomp/user/logs" }
+      { "path": "{install}/user/logs", "if": "{install}/pluck.exe" },
+      { "path": "{local}/pluck/user/logs" }
     ],
     "data": [
-      { "path": "{install}", "if": "{install}/starshiprecomp.exe" },
-      { "path": "{local}/starshiprecomp" }
+      { "path": "{install}", "if": "{install}/pluck.exe" },
+      { "path": "{local}/pluck" }
     ]
   },
   "actions": [
