@@ -1272,3 +1272,189 @@ void glyph_art_silhouette(const uint8_t *r0, const uint8_t *r, uint8_t *g, int w
     }
     free(sil), free(st);
 }
+
+// ---- a button from nothing (glyph_art_button). Drawn round, then pressed together sideways as the picture has it.
+typedef struct { Icon *ic; float *px; int style; } Canvas;  // px: premultiplied RGBA
+static void lay(Canvas *c, float top, float bottom, float y0, float y1) {  // the coverage so far, in a gray going from top to bottom
+    Icon *ic = c->ic;
+    for (int y = 0; y < ic->h; y++) {
+        float t = y1 > y0 ? (y + 0.5f - y0) / (y1 - y0) : 0, g = top + (bottom - top) * (t < 0 ? 0 : t > 1 ? 1 : t);
+        for (int x = 0; x < ic->w; x++) {
+            float a = cov_at(ic, x, y), *p = c->px + (y * ic->w + x) * 4;
+            if (a <= 0) continue;
+            for (int k = 0; k < 3; k++) p[k] = p[k] * (1 - a) + g * a;
+            p[3] = p[3] * (1 - a) + a;
+        }
+    }
+    cov_clear(ic);
+}
+static void lay_face(Canvas *c, float y0, float y1) { if (c->style == GB_GRAY) lay(c, 0.93f, 0.60f, y0, y1); else lay(c, 1, 1, y0, y1); }
+static void lay_black(Canvas *c) { lay(c, 0, 0, 0, 0); }
+// a box whose top corner on one side (side: -1 left, 1 right, 0 neither) is rounder than the rest
+static float tab_dist(float x, float y, float cx, float cy, float hx, float hy, float r, float big, int side) {
+    bool there = y < cy && side && (x - cx) * side > 0;
+    return box_dist(x, y, cx, cy, hx, hy, there ? big : r);
+}
+static void arrow_head(Icon *ic, float cx, float cy, float s, int dir) {  // a triangle, s from its middle to its tip
+    float t[6] = {0, -s, -s * 0.95f, s * 0.72f, s * 0.95f, s * 0.72f};
+    for (int i = 0; i < 6; i += 2) {
+        float x = t[i], y = t[i + 1];
+        if (dir == GD_DOWN) y = -y;
+        else if (dir == GD_LEFT) t[i] = y, t[i + 1] = x, x = t[i], y = t[i + 1];
+        else if (dir == GD_RIGHT) t[i] = -y, t[i + 1] = x, x = t[i], y = t[i + 1];
+        t[i] = cx + x, t[i + 1] = cy + y;
+    }
+    COV_SHAPE(ic, in_tri(x, y, t));
+}
+// a keyboard key: its rim, the side you see below its top, the top with its label
+static void key_cap_at(Canvas *c, float cx, float cy, float hx, float hy, const char *label, int arrow, bool lit) {
+    Icon *ic = c->ic;
+    float rim = hy * 0.17f, r = hy * 0.34f, lip = hy * 0.20f;
+    COV_SHAPE(ic, box_dist(x, y, cx, cy, hx, hy, r) <= 0);
+    lay_black(c);
+    float ix = hx - rim, iy = hy - rim;
+    COV_SHAPE(ic, box_dist(x, y, cx, cy, ix, iy, r - rim * 0.6f) <= 0);
+    lay(c, lit ? 0.12f : 0.46f, lit ? 0.12f : 0.40f, cy - iy, cy + iy);
+    float ty = cy - lip / 2, th = iy - lip / 2;
+    COV_SHAPE(ic, box_dist(x, y, cx, ty, ix, th, r - rim * 0.6f) <= 0);
+    if (lit) lay(c, 0.22f, 0.10f, ty - th, ty + th);
+    else lay_face(c, ty - th, ty + th);
+    size_t n = label ? strlen(label) : 0;
+    if (arrow >= 0) arrow_head(ic, cx, ty, th * 0.52f, arrow);
+    else if (n) draw_text(ic, label, cx, ty, th * (n == 1 ? 1.12f : n == 2 ? 0.98f : 0.80f), ix * 1.80f);
+    if (lit) lay(c, 1, 1, 0, 0);
+    else lay_black(c);
+}
+static void small_key(Canvas *c, float cx, float cy, float h, const char *l, bool lit) {
+    int a = !strcmp(l, "^") ? GD_UP : !strcmp(l, "v") ? GD_DOWN : !strcmp(l, "<") ? GD_LEFT : !strcmp(l, ">") ? GD_RIGHT : -1;
+    key_cap_at(c, cx, cy, h, h, l, a, lit);
+}
+
+void glyph_art_button(uint8_t *rgba, int w, int h, const GaButton *b, const GaSpec *s, const uint8_t *ttf) {
+    int iw = (int)(w / b->sx + 0.5f);
+    Canvas cv = {icon_new(iw, h), calloc((size_t)iw * h * 4, sizeof(float)), b->style}, *c = &cv;
+    Icon *ic = c->ic;
+    if (!ic || !c->px) { icon_free(ic), free(c->px); return; }
+    if (ttf != g_font_data) g_font_data = ttf, g_font_ok = ttf && stbtt_InitFont(&g_font, ttf, stbtt_GetFontOffsetForIndex(ttf, 0));
+    float X = b->cx * iw, Y = b->cy * h, R = b->r * h, rim = R * 0.16f, f = R - rim;
+    float room = fminf(X, iw - X) * 0.985f;  // how far it may go sideways
+    const char *t = s->text;
+    size_t n = strlen(t);
+    int side = *t == 'L' ? -1 : *t == 'R' ? 1 : *t == 'Z' && t[1] == 'L' ? -1 : *t == 'Z' && t[1] == 'R' ? 1 : 0;
+    bool trigger = s->sym == GS_TEXT && side && (*t == 'Z' || t[1] == 'T' || t[1] == '2');
+    bool bumper = s->sym == GS_TEXT && side && !trigger && t[1] != 'S' && t[1] != '3';
+
+    if (s->sym == GS_KEY || s->sym == GS_ARROW_KEY) {
+        float hx = n <= 2 || s->sym == GS_ARROW_KEY ? R * 0.94f : fminf(room, R * (0.62f + 0.27f * n));
+        key_cap_at(c, X, Y, fminf(hx, room), R * 0.94f, t, s->sym == GS_ARROW_KEY ? s->dir : -1, false);
+    } else if (s->sym == GS_KEYS4 || s->sym == GS_KEYS2) {
+        float k = s->sym == GS_KEYS2 ? R * 0.49f : fminf(R * 0.49f, room / 2.96f);
+        small_key(c, X, Y - k * 1.01f, k, s->keys[0], b->lit == GD_UP);
+        small_key(c, X, Y + k * 1.01f, k, s->keys[2], b->lit == GD_DOWN);
+        if (s->sym == GS_KEYS4)
+            small_key(c, X - k * 1.96f, Y + k * 1.01f, k, s->keys[1], b->lit == GD_LEFT), small_key(c, X + k * 1.96f, Y + k * 1.01f, k, s->keys[3], b->lit == GD_RIGHT);
+    } else if (s->sym == GS_MOUSE) {
+        float mx = R * 0.70f, r = R * 0.62f, line = R * 0.05f, split = Y - R * 0.08f;
+        COV_SHAPE(ic, box_dist(x, y, X, Y, mx, R, r) <= 0);
+        lay_black(c);
+        COV_SHAPE(ic, box_dist(x, y, X, Y, mx - rim, f, r - rim) <= 0 && !(y < split + line && y > split - line) && !(y < split && fabsf(x - X) < line));
+        lay_face(c, Y - f, Y + f);
+        if (s->dir == GM_LEFT || s->dir == GM_RIGHT) {
+            COV_SHAPE(ic, box_dist(x, y, X, Y, mx - rim, f, r - rim) <= 0 && y < split + line && (s->dir == GM_LEFT ? x < X + line : x > X - line));
+            lay(c, 0.16f, 0.05f, Y - f, split);
+        }
+        bool wheel = s->dir == GM_MIDDLE || s->dir == GM_WHEEL_UP || s->dir == GM_WHEEL_DOWN;
+        COV_SHAPE(ic, box_dist(x, y, X, Y - R * 0.46f, R * (wheel ? 0.21f : 0.13f), R * (wheel ? 0.30f : 0.20f), R * 0.13f) <= 0);
+        lay_black(c);
+        if (wheel) {
+            if (s->dir == GM_MIDDLE) { COV_SHAPE(ic, box_dist(x, y, X, Y - R * 0.46f, R * 0.10f, R * 0.19f, R * 0.10f) <= 0); }
+            else arrow_head(ic, X, Y - R * 0.46f, R * 0.17f, s->dir == GM_WHEEL_UP ? GD_UP : GD_DOWN);
+            lay(c, 1, 1, 0, 0);
+        }
+    } else if (s->sym == GS_DPAD || s->sym == GS_DOT) {
+        float a = R * 0.36f, in = a - rim * 0.75f, r = R * 0.12f;
+        COV_SHAPE(ic, box_dist(x, y, X, Y, a, R, r) <= 0 || box_dist(x, y, X, Y, R, a, r) <= 0);
+        lay_black(c);
+        COV_SHAPE(ic, box_dist(x, y, X, Y, in, f, r * 0.6f) <= 0 || box_dist(x, y, X, Y, f, in, r * 0.6f) <= 0);
+        if (c->style == GB_GRAY) lay(c, 0.80f, 0.52f, Y - f, Y + f);
+        else lay(c, s->dir < 0 ? 1 : 0.72f, s->dir < 0 ? 1 : 0.72f, 0, 0);
+        for (int d = GD_UP; d <= GD_RIGHT; d++) {
+            float dx = d == GD_LEFT ? -1 : d == GD_RIGHT ? 1 : 0, dy = d == GD_UP ? -1 : d == GD_DOWN ? 1 : 0, at = R * 0.60f;
+            if (s->dir >= 0 && s->dir != d) continue;
+            if (s->dir == d) {  // the one to press: white, its arrow bigger
+                COV_SHAPE(ic, box_dist(x, y, X, Y, dx ? f : in, dy ? f : in, r * 0.6f) <= 0 && (x - X) * dx + (y - Y) * dy > in);
+                lay(c, 1, 1, 0, 0);
+            }
+            arrow_head(ic, X + dx * at, Y + dy * at, R * (s->dir == d ? 0.24f : 0.17f), d);
+            lay_black(c);
+        }
+    } else {
+        float cap = R * (n == 1 ? 1.02f : n == 2 ? 0.80f : 0.58f), maxw = f * (n == 1 ? 1.5f : 1.62f), tx = X, ty = Y;
+        if (b->arrow) {
+            float d = b->arrow, o[6] = {X + d * R, Y, X - d * R * 0.10f, Y - R, X - d * R * 0.10f, Y + R};
+            float i[6] = {X + d * (R - rim * 1.5f), Y, X - d * (R * 0.10f - rim), Y - R + rim * 2.2f, X - d * (R * 0.10f - rim), Y + R - rim * 2.2f};
+            float bx = X - d * R * 0.42f, jx = X - d * (R * 0.49f - rim * 0.5f);  // (its shaft; the inside of it goes on into the head)
+            COV_SHAPE(ic, in_tri(x, y, o) || box_dist(x, y, bx, Y, R * 0.56f, R * 0.62f, R * 0.12f) <= 0);
+            lay_black(c);
+            COV_SHAPE(ic, in_tri(x, y, i) || box_dist(x, y, jx + d * R * 0.12f, Y, R * 0.61f - rim * 0.5f, R * 0.62f - rim, R * 0.06f) <= 0);
+            lay_face(c, Y - f, Y + f);
+            tx = X - d * R * 0.16f, cap = R * (n == 1 ? 0.84f : 0.64f), maxw = R * 1.15f;
+        } else if (trigger || bumper) {
+            float hx = fminf(R * 0.98f, room), hy = trigger ? R * 0.96f : R * 0.80f, big = trigger ? R * 0.86f : R * 0.46f, r = R * 0.16f;
+            COV_SHAPE(ic, tab_dist(x, y, X, Y, hx, hy, r, big, side) <= 0);
+            lay_black(c);
+            COV_SHAPE(ic, tab_dist(x, y, X, Y, hx - rim, hy - rim, r * 0.4f, big - rim, side) <= 0);
+            lay_face(c, Y - hy, Y + hy);
+            maxw = (hx - rim) * 1.66f, cap = R * (n == 1 ? 0.94f : 0.80f), ty = Y + (trigger ? R * 0.10f : R * 0.03f);
+        } else {
+            float hx = n > 2 ? fminf(room, R * 1.30f) : R;  // (Start, Home: longer)
+            COV_SHAPE(ic, box_dist(x, y, X, Y, hx, R, R) <= 0);
+            lay_black(c);
+            COV_SHAPE(ic, box_dist(x, y, X, Y, hx - rim, f, f) <= 0);
+            lay_face(c, Y - f, Y + f);
+            if (n > 2) maxw = (hx - rim) * 1.7f;
+        }
+        float q = R * 0.44f, lw = R * 0.095f;
+        switch (s->sym) {
+        case GS_CROSS: draw_seg(ic, X - q, Y - q, X + q, Y + q, lw); draw_seg(ic, X - q, Y + q, X + q, Y - q, lw); break;
+        case GS_RING: COV_SHAPE(ic, fabsf(hypotf(x - X, y - Y) - q * 1.08f) <= lw); break;
+        case GS_SQUARE: COV_SHAPE(ic, fabsf(box_dist(x, y, X, Y, q * 0.98f, q * 0.98f, 0)) <= lw); break;
+        case GS_TRIANGLE: {
+            float k = q * 1.25f, p[3][2] = {{X, Y - k}, {X - k * 0.95f, Y + k * 0.62f}, {X + k * 0.95f, Y + k * 0.62f}};
+            for (int i = 0; i < 3; i++) draw_seg(ic, p[i][0], p[i][1], p[(i + 1) % 3][0], p[(i + 1) % 3][1], lw);
+            break;
+        }
+        case GS_MENU: for (int i = -1; i <= 1; i++) draw_seg(ic, X - q * 0.95f, Y + i * q * 0.68f, X + q * 0.95f, Y + i * q * 0.68f, lw * 0.85f); break;
+        case GS_VIEW: {  // (two windows, one behind the other)
+            float k = q * 0.62f, o = q * 0.36f;
+            COV_SHAPE(ic, (fabsf(box_dist(x, y, X - o, Y - o, k, k, 0)) <= lw * 0.75f && box_dist(x, y, X + o, Y + o, k, k, 0) > lw * 0.75f) ||
+                          fabsf(box_dist(x, y, X + o, Y + o, k, k, 0)) <= lw * 0.75f);
+            break;
+        }
+        case GS_SHARE:  // (PlayStation's Create: three rays over a line)
+            draw_seg(ic, X, Y - q * 0.9f, X, Y - q * 0.1f, lw * 0.8f);
+            draw_seg(ic, X - q * 0.9f, Y - q * 0.55f, X - q * 0.45f, Y + q * 0.05f, lw * 0.8f), draw_seg(ic, X + q * 0.9f, Y - q * 0.55f, X + q * 0.45f, Y + q * 0.05f, lw * 0.8f);
+            draw_seg(ic, X - q * 0.7f, Y + q * 0.7f, X + q * 0.7f, Y + q * 0.7f, lw * 0.8f);
+            break;
+        default:
+            if (!strcmp(t, "+")) draw_seg(ic, X - q, Y, X + q, Y, R * 0.14f), draw_seg(ic, X, Y - q, X, Y + q, R * 0.14f);
+            else if (!strcmp(t, "-")) draw_seg(ic, X - q, Y, X + q, Y, R * 0.14f);
+            else draw_text(ic, t, tx, ty, cap, maxw);
+        }
+        lay_black(c);
+    }
+    for (int y = 0; y < h; y++)  // pressed together
+        for (int x = 0; x < w; x++) {
+            float x0 = (float)x * iw / w, x1 = (float)(x + 1) * iw / w, o[4] = {0}, sum = 0;
+            for (int i = (int)x0; i < iw && i < x1; i++) {
+                float a = fminf(x1, i + 1) - fmaxf(x0, i);
+                for (int k = 0; k < 4; k++) o[k] += a * c->px[(y * iw + i) * 4 + k];
+                sum += a;
+            }
+            uint8_t *p = rgba + (y * w + x) * 4;
+            float a = sum > 0 ? o[3] / sum : 0;
+            for (int k = 0; k < 3; k++) p[k] = a > 0 ? (uint8_t)(fminf(o[k] / sum / a, 1) * 255 + 0.5f) : 0;
+            p[3] = (uint8_t)(fminf(a, 1) * 255 + 0.5f);
+        }
+    icon_free(ic), free(c->px);
+}

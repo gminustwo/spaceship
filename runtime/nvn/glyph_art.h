@@ -11,7 +11,7 @@ enum { GA_CIRCLE, GA_RECT, GA_TRIGGER, GA_DOTS, GA_STICK };
 // direction, the dot of a face position. Keyboard and mouse (the icon redrawn as a key): a key's label, an arrow
 // key, a mouse button, four movement keys.
 enum { GS_TEXT, GS_CROSS, GS_RING, GS_SQUARE, GS_TRIANGLE, GS_MENU, GS_VIEW, GS_SHARE, GS_DPAD, GS_DOT,
-       GS_KEY, GS_ARROW_KEY, GS_MOUSE, GS_KEYS4 };
+       GS_KEY, GS_ARROW_KEY, GS_MOUSE, GS_KEYS4, GS_KEYS2 /* the up and the down one of them */ };
 enum { GD_UP, GD_DOWN, GD_LEFT, GD_RIGHT };
 enum { GM_LEFT, GM_RIGHT, GM_MIDDLE, GM_BODY, GM_WHEEL_UP, GM_WHEEL_DOWN };
 
@@ -56,3 +56,15 @@ void glyph_art_mip(const uint8_t *rgba0, int w0, int h0, int lv, uint8_t *lin, i
 // again for a glyph redrawn in its first (r0: as the game had it, r: as redrawn, g: in and out; w x h, rows top first).
 // same: the game's shape kept (a symbol cut out of it); else another shape, grown as much as the game's was.
 void glyph_art_silhouette(const uint8_t *r0, const uint8_t *r, uint8_t *g, int w, int h, bool same);
+
+// A button drawn from nothing, for games whose prompts are pictures of one button each (Pikmin 1 and 2): what s says, in
+// the shape the player's controller, keyboard or mouse has it, in one of the games' styles.
+enum { GB_GRAY, GB_WHITE };  // a black rim around a gray, lit face; around a white one
+typedef struct {
+    int style;         // GB_*
+    float cx, cy, r;   // where it goes, in the picture's width / height; r: half its height, in the picture's height
+    float sx;          // how much narrower than high the picture draws a circle
+    int lit;           // GS_KEYS4 / GS_KEYS2: the key to light (GD_*), -1: none
+    int arrow;         // an arrow's face to the left (-1) or right (1) instead of the button's own shape; 0: no
+} GaButton;
+void glyph_art_button(uint8_t *rgba, int w, int h, const GaButton *b, const GaSpec *s, const uint8_t *ttf);

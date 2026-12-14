@@ -35,7 +35,7 @@
 // whole), for a stick whether it's the press (1). From the game's paks (GuiSysMP1, PreloadFrontEndMPT, UI_FrontEnd,
 // DuplicateData). Its other 36 x 36 images (the map's legend, arrows, the stick-rotate icon, a Joy-Con's motion)
 // aren't buttons: every 36 x 36 BC7 image in all 340 paks was checked (2026-11-12).
-typedef struct { uint64_t hash; uint8_t shape; int8_t input; int8_t extra; } GameIcon;
+typedef GlyphIcon GameIcon;
 static const GameIcon k_icons[] = {
     {0x00cd94c75c5e7bc1ull, GA_TRIGGER, BIND_ZR, 0},  // red
     {0x07611242e899b58full, GA_DOTS, BIND_DOWN, GD_DOWN},  // red
@@ -523,6 +523,8 @@ static bool icon_spec(const GameIcon *ic, int set, GaSpec *s) {
     return true;
 }
 
+bool glyph_icon_spec(const GlyphIcon *ic, void *spec) { return g_now_set && icon_spec(ic, g_set, spec); }
+
 // ------------------------------------------------------------------ the textures
 static uint64_t fnv(const uint8_t *p, uint64_t n) {
     uint64_t h = 0xcbf29ce484222325ull;
@@ -571,6 +573,8 @@ int glyph_match(uint32_t w, uint32_t h, uint32_t format, uint32_t levels, const 
     return -1;
 }
 
+static const uint8_t *font(void);
+const uint8_t *glyph_font(void) { return font(); }
 static const uint8_t *font(void) {  // Baloo 2 SemiBold (the menus' font, shipped with the game)
     static uint8_t *data;
     static bool tried;

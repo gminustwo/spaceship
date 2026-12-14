@@ -11,6 +11,11 @@ enum { GLYPH_DEV_PAD, GLYPH_DEV_KEYS, GLYPH_DEV_WII };
 // runtime/hle/input.c: what the player used last (Auto follows it)
 void glyphs_note_device(int dev);
 int glyphs_last_device(void);  // GLYPH_DEV_*, -1: nothing used yet (runtime/hle/rumble.c: none while on keys)
+// What one of the game's button icons is in the set shown now (GaSpec: runtime/nvn/glyph_art.h); false: the game's own
+// stays. Shape GA_*, input BIND_*, extra: as the icon tables in glyphs.c have them.
+typedef struct { uint64_t hash; uint8_t shape; int8_t input; int8_t extra; } GlyphIcon;
+bool glyph_icon_spec(const GlyphIcon *ic, void *spec);
+const uint8_t *glyph_font(void);  // the labels' font (NULL: not there)
 // Once a frame (input.c): the icons to show worked out again; a change bumps the generation
 void glyphs_frame(void);
 // The set shown now (Auto resolved: ICONS_SWITCH .. ICONS_GAMECUBE), for the menu
