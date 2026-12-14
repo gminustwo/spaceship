@@ -10,6 +10,7 @@
 // own shows. A pack's picture is drawn even where Nintendo has a sharper one.
 // Dump textures writes each one the game shows to dump/<game>/ under its name, as Dolphin would.
 #include "gvk_pack.h"
+#include "gvk_prompts.h"
 
 #include <SDL3/SDL.h>
 #include <dirent.h>
@@ -20,6 +21,7 @@
 #include <sys/stat.h>
 
 #include "../../third_party/zstd/common/xxhash.h"
+#include "../glyphs.h"
 #include "../hle.h"
 #include "../nvn/vulkan/texmods.h"
 #include "../settings.h"
@@ -99,6 +101,8 @@ typedef struct Pic {
     VmaAllocation mem;
     VkImageView view;
     bool over;  // in place of one of Nintendo's
+    int prompt;       // path NULL: a button prompt drawn here (gvk_prompts.c), as spec says
+    GaSpec spec;
 } Pic;
 static Pic **g_pics;  // by key: open addressing
 static size_t g_cap, g_n;
@@ -236,7 +240,7 @@ static bool upload(Pic *p, const ModImage *m, VkCommandPool pool, VkCommandBuffe
     vkGetPhysicalDeviceFormatProperties(g_vk.phys, format, &fp);
     uint32_t most = g_vk.props.limits.maxImageDimension2D;
     if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) || m->w > most || m->h > most) {
-        LOG("[mods] %s: this graphics card can't show it (%ux%u, format %d)\n", p->path, m->w, m->h, format);
+        LOG("[mods] %s: this graphics card can't show it (%ux%u, format %d)\n", p->path ? p->path : "a button prompt", m->w, m->h, format);
         return false;
     }
     uint64_t total = m->off[m->levels - 1] + m->len[m->levels - 1];
@@ -280,7 +284,7 @@ static bool upload(Pic *p, const ModImage *m, VkCommandPool pool, VkCommandBuffe
     vk_queue_unlock();
     if (ok) ok = vkWaitForFences(g_vk.dev, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS;
     vmaDestroyBuffer(g_vk.vma, buf, bm);
-    g_loaded++, g_bytes += total;
+    if (p->path) g_loaded++, g_bytes += total;
     return ok;
 }
 
@@ -304,10 +308,11 @@ static void *loader(void *arg) {
         else if (!(g_ahead = (p = g_ahead)->next)) g_ahead_end = NULL;
         pthread_mutex_unlock(&g_lock);
         ModImage m = {0};
-        bool ok = !g_full && load_levels(&m, p->path) && upload(p, &m, pool, cb, fence);
+        bool ok = p->path ? !g_full && load_levels(&m, p->path) : prompt_draw(p->prompt, &p->spec, &m);
+        ok = ok && upload(p, &m, pool, cb, fence);
         free(m.data);
         atomic_store(&p->state, ok ? P_READY : P_FAILED);
-        if (!ok && !g_full) LOG("[mods] %s: not loaded\n", p->path);
+        if (!ok && !g_full) LOG("[mods] %s: not loaded\n", p->path ? p->path : "a button prompt");
         pthread_mutex_lock(&g_lock);
         static uint64_t said;
         static int times;
@@ -459,31 +464,46 @@ static void dump(const GxTex *t, const uint8_t *p, const uint8_t *tlut, const Na
 }
 
 // ---- the game's textures: Hagi's hash of one -> its file, then the view it's drawn through -> its file
-typedef struct { uint64_t key; Pic *pic; } Known;
+// The pictures of one prompt so far, one for each thing it was (a few hundred KB each; they stay)
+typedef struct Prompts { struct Prompts *next; int prompt; uint32_t gen; Pic *now; Pic *all[24]; int n; } Prompts;
+static Pic *prompt_pic(Prompts *q) {  // what it is now; NULL: the game's own
+    uint32_t gen = glyph_generation();
+    if (q->gen == gen) return q->now;
+    q->gen = gen, q->now = NULL;
+    GaSpec s;
+    if (!prompt_spec(q->prompt, &s)) return NULL;
+    for (int i = 0; i < q->n; i++) if (!memcmp(&q->all[i]->spec, &s, sizeof s)) return q->now = q->all[i];
+    if (q->n == 24) return NULL;
+    Pic *p = calloc(1, sizeof *p);
+    p->prompt = q->prompt, p->spec = s;
+    return q->now = q->all[q->n++] = p;
+}
+
+typedef struct { uint64_t key; Pic *pic; Prompts *prompt; } Known;  // (one of the two)
 typedef struct { Known *t; size_t cap, n; } Table;
 static Table g_hash, g_view;  // (only textures a pack has; the games' Vulkan thread's)
-static void put(Table *t, uint64_t key, Pic *pic) {
+static void put(Table *t, uint64_t key, Pic *pic, Prompts *prompt) {
     if ((t->n + 1) * 2 > t->cap) {
         Table big = {calloc(t->cap ? t->cap * 2 : 1024, sizeof(Known)), t->cap ? t->cap * 2 : 1024, 0};
-        for (size_t i = 0; i < t->cap; i++) if (t->t[i].pic) put(&big, t->t[i].key, t->t[i].pic);
+        for (size_t i = 0; i < t->cap; i++) if (t->t[i].pic || t->t[i].prompt) put(&big, t->t[i].key, t->t[i].pic, t->t[i].prompt);
         free(t->t);
         *t = big;
     }
     size_t s = key * 0x9E3779B97F4A7C15ull >> 20 & (t->cap - 1);
     while (t->t[s].key && t->t[s].key != key) s = (s + 1) & (t->cap - 1);
     if (!t->t[s].key) t->n++;
-    t->t[s] = (Known){key, pic};  // (no pic: a view that's gone; its place stays taken until the table grows)
+    t->t[s] = (Known){key, pic, prompt};  // (neither: a view that's gone; its place stays taken until the table grows)
 }
-static Pic *get(const Table *t, uint64_t key) {
+static const Known *get(const Table *t, uint64_t key) {
     if (!t->n) return NULL;
-    for (size_t s = key * 0x9E3779B97F4A7C15ull >> 20 & (t->cap - 1); t->t[s].key; s = (s + 1) & (t->cap - 1)) if (t->t[s].key == key) return t->t[s].pic;
+    for (size_t s = key * 0x9E3779B97F4A7C15ull >> 20 & (t->cap - 1); t->t[s].key; s = (s + 1) & (t->cap - 1)) if (t->t[s].key == key) return t->t[s].pic || t->t[s].prompt ? &t->t[s] : NULL;
     return NULL;
 }
 static pthread_mutex_t g_view_lock = PTHREAD_MUTEX_INITIALIZER;
 void pack_view_gone(VkImageView v) {
     if (!g_on) return;
     pthread_mutex_lock(&g_view_lock);
-    if (get(&g_view, (uint64_t)v)) put(&g_view, (uint64_t)v, NULL);
+    if (get(&g_view, (uint64_t)v)) put(&g_view, (uint64_t)v, NULL, NULL);
     pthread_mutex_unlock(&g_view_lock);
 }
 static Table g_ours;  // (the packs' views)
@@ -499,7 +519,8 @@ static void start(void) {  // (at a game's first texture)
         if (g_settings.texture_prefetch) for (size_t i = 0; i < g_cap; i++) if (g_pics[i]) ask(g_pics[i], true);
     }
     g_use = g_settings.texture_mods && g_n;
-    g_on = g_use || g_dump;
+    g_on = true;  // (the button prompts, if nothing else)
+    prompts_dump();
 }
 
 // The hooks (tools/patches.py), in the function that finds the texture for one of the eight slots of a draw:
@@ -511,7 +532,15 @@ void rt_pack_hashed(Cpu *c) {  // Hagi's hash of it: x0. x22: its record
     if (!g_started) g_started = true, start();
     const uint8_t *data = t_data;
     t_data = NULL;
-    if (!g_on || movie_on_screen()) return;  // (a movie's pictures: new ones all the time)
+    int prompt = prompt_find(c->x[0]);
+    if (prompt >= 0 && !get(&g_hash, c->x[0])) {
+        static Prompts *all;
+        Prompts *q = all;
+        while (q && q->prompt != prompt) q = q->next;
+        if (!q) q = calloc(1, sizeof *q), q->prompt = prompt, q->next = all, all = q;
+        put(&g_hash, c->x[0], NULL, q);
+    }
+    if ((!g_use && !g_dump) || movie_on_screen()) return;  // (a movie's pictures: new ones all the time)
     const GxTex *t = (const GxTex *)c->x[22];
     const uint8_t *tmem = *(const uint8_t *const *)(*(const uint64_t *)(c->x[20] + 0x10));  // (the first argument: the texture memory)
     if (t->in_tmem) data = t->fmt == GX_RGBA8 ? NULL : tmem + t->tmem_even;
@@ -519,7 +548,7 @@ void rt_pack_hashed(Cpu *c) {  // Hagi's hash of it: x0. x22: its record
     if (!name_of(t, data, tmem + t->tlut, &n)) return;
     if (g_dump) dump(t, data, tmem + t->tlut, &n);
     Pic *p = g_use ? pic_for(&n) : NULL;
-    if (p) put(&g_hash, c->x[0], p);
+    if (p) put(&g_hash, c->x[0], p, NULL);
 }
 void rt_pack_new(Cpu *c) { t_hash = *(const uint64_t *)c->sp; }  // its hash, worked out now or before, for a texture about to be made
 void rt_pack_bound(Cpu *c) {  // x25: the slot { what kind it is, .., 0x18: its view, .. }
@@ -529,16 +558,23 @@ void rt_pack_bound(Cpu *c) {  // x25: the slot { what kind it is, .., 0x18: its 
     const uint32_t kind = *(const uint32_t *)c->x[25];
     uint64_t *view = (uint64_t *)(c->x[25] + 0x18);
     if (kind != 1 && kind != 2) return;  // (nothing, or a picture the game drew itself)
+    // The eight slots' own views, where they have one of ours: to look it up by, and to go back to
+    static struct { uint64_t slot, own, ours; } held[16];
+    int at = (int)(c->x[25] / 0x28 & 15);
+    uint64_t own = held[at].slot == c->x[25] && held[at].ours == *view ? held[at].own : *view;
     pthread_mutex_lock(&g_view_lock);
-    Pic *p = hash ? get(&g_hash, hash) : NULL;
-    if (p && *view) put(&g_view, *view, p);
-    else if (*view) p = get(&g_view, *view);
+    const Known *k = hash ? get(&g_hash, hash) : NULL;
+    if (k && own) put(&g_view, own, k->pic, k->prompt);
+    else if (own) k = get(&g_view, own);
+    Pic *p = !k ? NULL : k->prompt ? prompt_pic(k->prompt) : k->pic;
     pthread_mutex_unlock(&g_view_lock);
+    if (!p || (p->state != P_READY && own != *view)) *view = own;  // (the game's, till the new one is there)
     if (!p) return;
-    if (kind == 2 && !p->over) p->over = true, g_over++;
+    if (kind == 2 && !p->over && p->path) p->over = true, g_over++;
     if (p->state == P_IDLE) ask(p, false);
     if (p->state != P_READY) return;
-    if (!get(&g_ours, (uint64_t)p->view)) put(&g_ours, (uint64_t)p->view, p);
+    if (!get(&g_ours, (uint64_t)p->view)) put(&g_ours, (uint64_t)p->view, p, NULL);
+    held[at].slot = c->x[25], held[at].own = own, held[at].ours = (uint64_t)p->view;
     *view = (uint64_t)p->view;
 }
 

@@ -28,7 +28,8 @@ uint32_t rt_hagi_width(void), rt_hagi_height(void);
 bool movie_on_screen(void);  // movie.c
 _Atomic bool g_wide_trace;
 static bool g_menu;  // a 2D background has been drawn over the whole picture in this frame
-void wide_frame(void) { g_menu = false; }
+void hud_frame(void);  // wide_hud.c
+void wide_frame(void) { g_menu = false; hud_frame(); }
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 

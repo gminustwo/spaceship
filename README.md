@@ -29,6 +29,13 @@ pack's folder in `mods/` (PNG or DDS, named `tex1_...`). The Mods tab turns them
 and *Dump textures* saves what the game draws to `dump/<game>/` under the names a pack uses. Where the games come with a
 sharper picture of their own, a pack's is drawn instead.
 
+## Button prompts
+
+The buttons the games show - in menus, in messages and on their Controls page - are drawn for whatever you used last:
+Xbox, PlayStation, Switch, GameCube and Wii Remote buttons, keyboard keys or mouse buttons, after your own bindings. The
+Controls tab's *Button icons* picks one for good. In menus A or Cross confirms; in play the buttons sit where the Switch
+has them.
+
 ## How it works
 
 - `tools/gen.py` turns each game's ARM64 code into C; `tools/patches.py` has the few instructions changed, by game.

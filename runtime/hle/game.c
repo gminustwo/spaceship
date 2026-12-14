@@ -167,7 +167,8 @@ void rt_hagi_assert(Cpu *c) {
 // What these games have no hooks for yet
 int rt_skip_cinematics(void) { return 0; }
 int rt_fov(void) { return g_settings.fov; }
-bool game_in_play(void) { return false; }
+bool hud_in_play(void);  // wide_hud.c
+bool game_in_play(void) { return hud_in_play(); }
 bool game_played_recently(uint64_t frames) { (void)frames; return false; }
 uint64_t game_screens_seen_ns(void) { return 0; }
 void game_gui_screen(int *now, int *before) { *now = *before = 0; }

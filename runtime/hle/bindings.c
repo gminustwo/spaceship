@@ -25,12 +25,15 @@ _Static_assert(BIND_MOUSE_LEFT == SDL_SCANCODE_COUNT, "mouse buttons follow SDL'
     SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, \
     SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PADB_LTRIGGER, PADB_RTRIGGER, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK, \
     SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN}
+// Pikmin 1 and 2: left click throws (A), right click calls (B), X dismisses, E the other leader (Y), C the cursor back
+// (the left stick's press), the group's direction with Left Shift (L) and the arrows, the middle button the camera back
+// (ZL), F zooms (ZR), Tab the radar (Plus), Esc the pause menu (Minus).
 #define DEF_KEY { \
-    SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_X, SDL_SCANCODE_LCTRL, SDL_SCANCODE_H, 0, \
-    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_F, BIND_MOUSE_RIGHT, BIND_MOUSE_LEFT, SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, \
-    SDL_SCANCODE_T, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_R, \
+    BIND_MOUSE_LEFT, BIND_MOUSE_RIGHT, SDL_SCANCODE_X, SDL_SCANCODE_E, SDL_SCANCODE_C, 0, \
+    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_R, BIND_MOUSE_MIDDLE, SDL_SCANCODE_F, SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, \
+    SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, \
     SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, \
-    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, \
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0, 0, 0, 0, \
     SDL_SCANCODE_SPACE, SDL_SCANCODE_LALT, SDL_SCANCODE_GRAVE}
 // GameCube layout (g_settings.gamecube; issue #62): a GameCube controller's buttons where the game's Classic scheme
 // (the GameCube's controls, on a Switch controller's buttons: Remastered's manual, pp. 10-11) has them, so each does
@@ -82,11 +85,11 @@ static int16_t *gc_table(void) { return g_gc_on ? g_bind_pad : g_bind_other; }
 #define KBO_SHOOT SDL_SCANCODE_RCTRL
 #endif
 #define KBO_KEY { \
-    SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_X, SDL_SCANCODE_LCTRL, SDL_SCANCODE_H, 0, \
-    0, SDL_SCANCODE_F, SDL_SCANCODE_LSHIFT, KBO_SHOOT, SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, \
-    SDL_SCANCODE_T, SDL_SCANCODE_Q, SDL_SCANCODE_E, SDL_SCANCODE_R, \
+    SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_X, SDL_SCANCODE_E, SDL_SCANCODE_C, 0, \
+    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_R, SDL_SCANCODE_Q, SDL_SCANCODE_F, SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, \
+    SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, \
     SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, \
-    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, \
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0, 0, 0, 0, \
     SDL_SCANCODE_SPACE, SDL_SCANCODE_LALT, SDL_SCANCODE_GRAVE}
 static const int16_t k_def_kbo[BIND_KEY_COUNT] = KBO_KEY;
 static int16_t g_kbo_other[BIND_KEY_COUNT] = KBO_KEY, g_kbo_other_mod[BIND_KEY_COUNT][BIND_MODS];
@@ -260,7 +263,9 @@ static const char *const k_actions_classic[BIND_KEY_COUNT] = {
 };
 // Pikmin 1 and 2: left blank until the games' own names for them are read from their files
 static const char *const k_actions_pikmin[BIND_KEY_COUNT] = {
-    "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "Move", "Move", "Move", "Move", "", "", "", "",
+    "Throw, pluck, attack", "Call Pikmin (whistle)", "Dismiss by color", "Switch leader (Pikmin 2)", "Reset the cursor", "",
+    "Direct the group (held, with the right stick)", "", "Reset the camera", "Zoom", "Radar / menu", "Pause / controls",
+    "", "", "", "", "Move", "Move", "Move", "Move", "Turn the camera", "Turn the camera", "Turn the camera", "Turn the camera",
     "", "", "", "", "Confirm (A)", "Go back (B)", "Speeds the game up",
 };
 const char *bind_input_action(int slot) {

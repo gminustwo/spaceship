@@ -35,7 +35,7 @@
 // whole), for a stick whether it's the press (1). From the game's paks (GuiSysMP1, PreloadFrontEndMPT, UI_FrontEnd,
 // DuplicateData). Its other 36 x 36 images (the map's legend, arrows, the stick-rotate icon, a Joy-Con's motion)
 // aren't buttons: every 36 x 36 BC7 image in all 340 paks was checked (2026-11-12).
-typedef struct { uint64_t hash; uint8_t shape; int8_t input; int8_t extra; } GameIcon;
+typedef GlyphIcon GameIcon;
 static const GameIcon k_icons[] = {
     {0x00cd94c75c5e7bc1ull, GA_TRIGGER, BIND_ZR, 0},  // red
     {0x07611242e899b58full, GA_DOTS, BIND_DOWN, GD_DOWN},  // red
@@ -247,9 +247,15 @@ uint32_t glyph_generation(void) { return g_gen; }
 // The game's paused messages (an item's "acquired" text: game_message_screen) count as play: their text says what
 // to press in play ("Press [Y] to activate Morph Ball mode" showed the button labeled Y - a PlayStation controller's
 // triangle - where morphing is the left button, square; issue #52). input.c lets the A-labeled button confirm there too.
-static int16_t g_pad_now[BIND_PAD_COUNT], g_key_now[BIND_PAD_COUNT], g_mod_now[BIND_PAD_COUNT][BIND_MODS];
+typedef struct { int16_t pad[BIND_PAD_COUNT], key[BIND_PAD_COUNT], mod[BIND_PAD_COUNT][BIND_MODS]; bool menu; } Now;
+static Now g_here;                     // as things are
+static __thread const Now *t_play;     // as they'd be in play (glyph_icon_spec_play)
+#define NOW (t_play ? t_play : &g_here)
+#define g_pad_now (NOW->pad)
+#define g_key_now (NOW->key)
+#define g_mod_now (NOW->mod)
+#define g_menu_now (NOW->menu)
 static _Atomic bool g_now_set;  // (before the first glyphs_frame an icon stays the game's; that frame redraws it)
-static bool g_menu_now;          // (the game's menus: what the keys mean there)
 extern int input_menu_key(int sc);  // runtime/hle/input.c
 extern bool input_mouse_to_game(void);
 
@@ -298,10 +304,10 @@ void glyphs_frame(void) {  // what the icons depend on: the set, the bindings, m
         if (sig && log_on()) LOG("[glyphs] button icons: %s%s\n", k_set_names[set], menu ? " (menus)" : "");
         sig = h;
         g_set = set;
-        g_menu_now = menu;
-        memcpy(g_pad_now, pad_now, sizeof pad_now);
-        memcpy(g_key_now, key_now, sizeof key_now);
-        memcpy(g_mod_now, mod_now, sizeof mod_now);
+        g_here.menu = menu;
+        memcpy(g_here.pad, pad_now, sizeof pad_now);
+        memcpy(g_here.key, key_now, sizeof key_now);
+        memcpy(g_here.mod, mod_now, sizeof mod_now);
         g_now_set = true;
         g_gen++;
     }
@@ -523,6 +529,16 @@ static bool icon_spec(const GameIcon *ic, int set, GaSpec *s) {
     return true;
 }
 
+bool glyph_icon_spec(const GlyphIcon *ic, void *spec) { return g_now_set && icon_spec(ic, g_set, spec); }
+bool glyph_icon_spec_play(const GlyphIcon *ic, void *spec) {
+    Now n = {.menu = false};
+    memcpy(n.pad, g_bind_pad, sizeof n.pad), memcpy(n.key, g_bind_key, sizeof n.key), memcpy(n.mod, g_bind_key_mod, sizeof n.mod);
+    t_play = &n;
+    bool r = glyph_icon_spec(ic, spec);
+    t_play = NULL;
+    return r;
+}
+
 // ------------------------------------------------------------------ the textures
 static uint64_t fnv(const uint8_t *p, uint64_t n) {
     uint64_t h = 0xcbf29ce484222325ull;
@@ -571,6 +587,8 @@ int glyph_match(uint32_t w, uint32_t h, uint32_t format, uint32_t levels, const 
     return -1;
 }
 
+static const uint8_t *font(void);
+const uint8_t *glyph_font(void) { return font(); }
 static const uint8_t *font(void) {  // Baloo 2 SemiBold (the menus' font, shipped with the game)
     static uint8_t *data;
     static bool tried;
