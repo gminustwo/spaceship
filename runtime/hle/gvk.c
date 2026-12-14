@@ -23,6 +23,7 @@
 #define VK_COMPAT_IMPL  // (the functions themselves, not the NVN backend's stand-ins: the game uses plain Vulkan 1.0)
 #include "../nvn/vulkan/vk.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -331,8 +332,73 @@ HLE_FUNC("vkCreateImageView", gvk_create_image_view) {
     RET(r);
 }
 HLE_FUNC("vkDestroyImageView", gvk_vkDestroyImageView) { fr_object_gone(); obj_gone(O_VIEW, c->x[1]); c->x[2] = 0; CALL8(vkDestroyImageView); }
-MAKES(vkCreateSampler, O_SAMPLER)
-DESTROYS(vkDestroySampler, O_SAMPLER)
+// Texture filtering (Advanced tab, live): each of the games' samplers has a twin with anisotropic filtering, which goes
+// into the descriptors in its place (sampler_now). Not those that take the nearest pixel: they mean to.
+// The twin also leaves out what Hagi adds to the mip level (hagi.config's ForceNativeMipmap): log2 of its factor, so a
+// picture six times as sharp shows textures as blurred as the GameCube's at any distance.
+typedef struct Sampler { struct Sampler *next; VkSampler game, own; int aniso; float blur; VkSamplerCreateInfo ci; } Sampler;
+static Sampler *g_samplers[256];
+static pthread_mutex_t g_sampler_lock = PTHREAD_MUTEX_INITIALIZER;
+static Sampler **sampler_slot(VkSampler s) { return &g_samplers[obj_slot((uint64_t)s) & 255]; }
+int vk_aniso_setting(void);  // runtime/nvn/vulkan/textures.c
+
+static VkSampler sampler_now(VkSampler game) {
+    if (!game) return game;
+    int a = vk_aniso_setting();
+    VkSampler use = game;
+    pthread_mutex_lock(&g_sampler_lock);
+    for (Sampler *s = *sampler_slot(game); s; s = s->next) {
+        if (s->game != game) continue;
+        if (s->aniso != a && s->ci.minFilter == VK_FILTER_LINEAR && s->ci.magFilter == VK_FILTER_LINEAR) {
+            VkSamplerCreateInfo ci = s->ci;
+            ci.anisotropyEnable = a > 1;
+            ci.maxAnisotropy = ci.anisotropyEnable ? (a < (int)g_vk.props.limits.maxSamplerAnisotropy ? a : g_vk.props.limits.maxSamplerAnisotropy) : 1;
+            ci.mipLodBias -= s->blur;
+            VkSampler own = VK_NULL_HANDLE;
+            if (ci.anisotropyEnable && vkCreateSampler(g_vk.dev, &ci, NULL, &own) == VK_SUCCESS) obj_made(O_SAMPLER, (uint64_t)own);
+            s->own = own, s->aniso = a;  // (the old twin stays for frames under way; freed with the rest)
+        }
+        if (s->own) use = s->own;
+        break;
+    }
+    pthread_mutex_unlock(&g_sampler_lock);
+    return use;
+}
+HLE_FUNC("vkCreateSampler", gvk_create_sampler) {
+    const VkSamplerCreateInfo *ci = ARG(const VkSamplerCreateInfo *, 1);
+    VkSampler *out = ARG(VkSampler *, 3);
+    VkResult r = vkCreateSampler(g_vk.dev, ci, NULL, out);
+    if (!r) {
+        obj_made(O_SAMPLER, (uint64_t)*out);
+        GLOG("sampler: filter %d/%d mip %d lod %g..%g bias %g aniso %g wrap %d %d\n", ci->minFilter, ci->magFilter, ci->mipmapMode, ci->minLod,
+             ci->maxLod, ci->mipLodBias, ci->anisotropyEnable ? ci->maxAnisotropy : 0, ci->addressModeU, ci->addressModeV);
+        if (!ci->pNext) {
+            Sampler *s = calloc(1, sizeof *s);
+            s->game = *out, s->ci = *ci, s->blur = ci->maxLod > 0 ? log2f((float)hagi_factor()) : 0;
+            pthread_mutex_lock(&g_sampler_lock);
+            Sampler **at = sampler_slot(*out);
+            s->next = *at, *at = s;
+            pthread_mutex_unlock(&g_sampler_lock);
+        }
+    }
+    RET(r);
+}
+HLE_FUNC("vkDestroySampler", gvk_destroy_sampler) {
+    VkSampler g = (VkSampler)c->x[1], own = VK_NULL_HANDLE;
+    pthread_mutex_lock(&g_sampler_lock);
+    for (Sampler **p = sampler_slot(g); *p; p = &(*p)->next)
+        if ((*p)->game == g) {
+            Sampler *s = *p;
+            own = s->own, *p = s->next;
+            free(s);
+            break;
+        }
+    pthread_mutex_unlock(&g_sampler_lock);
+    fr_object_gone();
+    obj_gone(O_SAMPLER, (uint64_t)g), obj_gone(O_SAMPLER, (uint64_t)own);
+    vkDestroySampler(g_vk.dev, g, NULL);
+    vkDestroySampler(g_vk.dev, own, NULL);
+}
 
 // ------------------------------------------------------------------ shaders, pipelines, descriptors
 HLE_FUNC("vkCreateShaderModule", gvk_create_shader_module) {
@@ -423,6 +489,7 @@ HLE_FUNC("vkUpdateDescriptorSets", gvk_update_descriptor_sets) {
         for (uint32_t k = 0; k < w[i].descriptorCount; k++) {
             ii[ni] = in[i].pImageInfo[k];
             if (w[i].descriptorType != VK_DESCRIPTOR_TYPE_SAMPLER) ii[ni].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
+            if (w[i].descriptorType <= VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) ii[ni].sampler = sampler_now(ii[ni].sampler);
             ni++;
         }
     }
@@ -938,6 +1005,9 @@ RT_ON_RESET(gvk_reset) {
     vkDeviceWaitIdle(g_vk.dev);
     vk_queue_unlock();
     objs_free();
+    for (int i = 0; i < 256; i++)
+        for (Sampler *s = g_samplers[i], *n; s; s = n) n = s->next, free(s);
+    memset(g_samplers, 0, sizeof g_samplers);
     pthread_mutex_lock(&g_pass_lock);
     g_npasses = 0;
     pthread_mutex_unlock(&g_pass_lock);

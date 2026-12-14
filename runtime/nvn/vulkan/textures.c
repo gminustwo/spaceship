@@ -1875,7 +1875,7 @@ static VkCompareOp compare_op(uint32_t f) {
 // their detail instead of fading into smaller mips. 0 = the game's own. A change applies at once: each sampler is made
 // again on its next use (backend_gen). Samplers are shared by their settings - the same few hundred serve every pool
 // entry, switching back finds the old ones, and Vulkan's sampler count limit (4000) stays far off.
-static int aniso_setting(void) {
+int vk_aniso_setting(void) {
     static int env = -2;
     if (env == -2) env = getenv("LARECOMP_ANISO") ? atoi(getenv("LARECOMP_ANISO")) : -1;
     return env >= 0 ? env : g_settings.aniso;
@@ -1915,7 +1915,7 @@ static VkSampler sampler_shared(const VkSamplerCreateInfo *si, const float *bord
 VkSampler vk_sampler(NvnSamplerDesc *d) {
     static int aniso = -1;
     static uint32_t gen = 1;
-    int a = aniso_setting();
+    int a = vk_aniso_setting();
     if (a != aniso) {
         if (aniso >= 0) LOG("[sampler] texture filtering: %dx anisotropic%s\n", a > 1 ? a : 1, a > 1 ? "" : " (the game's own)");
         if (aniso >= 0) gen++;

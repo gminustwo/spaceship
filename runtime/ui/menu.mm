@@ -829,7 +829,7 @@ static void tab_advanced(void) {
             g_settings.vsync = i != VSYNC_IMMEDIATE;
         }
     }
-    if (NVN_GAME) {
+    {
     opt_section("Textures");
     {
         static const char *const af[] = {"Game's own", "2x", "4x", "8x", "16x"};
@@ -839,7 +839,7 @@ static void tab_advanced(void) {
         if (opt_choice("Texture filtering", &ai, af, 5, 4,
                        "Anisotropic filtering: floors, walls and paths seen at a shallow angle stay sharp into the "
                        "distance instead of blurring. 16x is the sharpest and costs next to nothing on a recent GPU. "
-                       "Game's own: the Switch's filtering.", false))
+                       "Game's own: the Switch's filtering, which blurs distant textures as much as the GameCube did.", false))
             g_settings.aniso = levels[ai];
     }
     {   // the game's ASTC textures kept as BC7 (runtime/nvn/vulkan/textures.c astc_as_bc7)
