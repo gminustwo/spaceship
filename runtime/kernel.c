@@ -6,6 +6,7 @@
 
 #include "hle.h"
 #include "kernel.h"
+#include "title.h"
 #ifdef _WIN32
 #include "platform/windows_threads.h"
 #endif
@@ -16,6 +17,7 @@
 #define R_TIMEOUT 0xEA01
 #define R_CANCELLED 0xEC01
 #define R_INVALID_HANDLE 0xE401
+#define R_OUT_OF_RANGE 0xEE01
 #define R_INVALID_STATE 0xFA01
 #define R_INVALID_ADDRESS 0xCC01
 #define R_NOT_FOUND 0xF201
@@ -595,10 +597,15 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
                 plat_print_backtrace();
             }
     }
+    // The objects are looked up once, as the Switch's kernel does: a handle closed during the wait doesn't end it (a
+    // thread joined and destroyed by another while this one waits for it too: Pikmin 2, skipping its opening movie).
+    KObject *objs[0x40];  // (ArgumentHandleCountMax; objects are never freed)
+    if (count < 0 || count > 0x40) { r = R_OUT_OF_RANGE; goto out; }
+    for (int i = 0; i < count; i++)
+        if (!(objs[i] = handle_get(hs[i]))) { r = R_INVALID_HANDLE; goto out; }
     for (;;) {
         for (int i = 0; i < count; i++) {
-            KObject *o = handle_get(hs[i]);
-            if (!o) { r = R_INVALID_HANDLE; goto out; }
+            KObject *o = objs[i];
             if (o->signaled) { *index = i; r = R_OK; goto out; }
         }
         if (timeout == 0) { r = R_TIMEOUT; goto out; }  // (before the cancel: a poll leaves it for the next real wait)
@@ -622,6 +629,22 @@ out:
 static void debug_string(uint64_t p, uint64_t len) {
     fprintf(stderr, "[guest] %.*s", (int)len, (const char *)(uintptr_t)p);
     if (len && ((const char *)(uintptr_t)p)[len - 1] != '\n') fputc('\n', stderr);
+}
+
+// The guest's call chain through its frame records (x29: [fp] the caller's fp, [fp + 8] its return address), logged as
+// the game stops itself: svcBreak, a trap (runtime/dispatch.c)
+void kernel_log_guest_stack(const Cpu *c) {
+    const uint64_t *x = c->x;
+    uint64_t fp = x[29];
+    fprintf(stderr, "[kernel] guest stack: lr %llx", (unsigned long long)x[30]);
+    for (int i = 0; i < 24 && fp >= GUEST_LO && fp + 16 <= GUEST_HI && !(fp & 7); i++) {
+        uint64_t lr = ((const uint64_t *)(uintptr_t)fp)[1];
+        fprintf(stderr, " %llx", (unsigned long long)lr);
+        uint64_t next = ((const uint64_t *)(uintptr_t)fp)[0];
+        if (next <= fp) break;
+        fp = next;
+    }
+    fprintf(stderr, "\n");
 }
 
 // ------------------------------------------------------------------ SVC dispatch
@@ -853,18 +876,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
             uint32_t r = *(const uint32_t *)(uintptr_t)x[1];
             fprintf(stderr, "[kernel] svcBreak info: result %#x (module %u, description %u)\n", r, r & 0x1FF, (r >> 9) & 0x1FFF);
         }
-        {   // the guest's call chain through its frame records (x29: [fp] the caller's fp, [fp + 8] its return address)
-            uint64_t fp = x[29];
-            fprintf(stderr, "[kernel] guest stack: lr %llx", (unsigned long long)x[30]);
-            for (int i = 0; i < 24 && fp >= GUEST_LO && fp + 16 <= GUEST_HI && !(fp & 7); i++) {
-                uint64_t lr = ((const uint64_t *)(uintptr_t)fp)[1];
-                fprintf(stderr, " %llx", (unsigned long long)lr);
-                uint64_t next = ((const uint64_t *)(uintptr_t)fp)[0];
-                if (next <= fp) break;
-                fp = next;
-            }
-            fprintf(stderr, "\n");
-        }
+        kernel_log_guest_stack(c);
         FATAL("svcBreak(reason=%llx, info=%llx, size=%llx) at %llx\n", x[0], x[1], x[2], pc);
     case 0x27: debug_string(x[0], x[1]); x[0] = R_OK; break;
     case 0x29: {  // GetInfo(_, id0, handle, id1)
@@ -892,7 +904,7 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         case 15: v = STACK_SIZE; break;
         case 16: v = g_system_resource_size; break;  // (total; used: none - the host keeps no page tables there)
         case 17: v = 0; break;
-        case 18: v = 0x0100A3900C3E2000ull; break;  // program id: Paper Mario: The Origami King
+        case 18: v = title_now()->title_id; break;  // program id
         case 20: v = 0; break;
         default: r = R_INVALID_ENUM; LOG("[kernel] GetInfo unknown id %u/%llu\n", id0, x[3]);
         }

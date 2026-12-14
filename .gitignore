@@ -14,7 +14,7 @@ save/
 /mods/
 /user/
 /logs/
-/origamirecomp.ini
+/starshiprecomp.ini
 /build_*.log
 # tools and Python environments (machine-specific)
 tools/venv/

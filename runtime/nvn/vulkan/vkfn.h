@@ -36,7 +36,9 @@
     X(vkCmdDispatch) X(vkCmdCopyBuffer) X(vkCmdCopyImage) X(vkCmdBlitImage) X(vkCmdCopyBufferToImage) \
     X(vkCmdCopyImageToBuffer) X(vkCmdFillBuffer) X(vkCmdClearColorImage) X(vkCmdClearDepthStencilImage) \
     X(vkCmdClearAttachments) X(vkCmdResolveImage) X(vkCmdPipelineBarrier) X(vkCmdBeginQuery) X(vkCmdEndQuery) \
-    X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkCmdPushConstants) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass)
+    X(vkCmdResetQueryPool) X(vkCmdWriteTimestamp) X(vkCmdPushConstants) X(vkCmdBeginRenderPass) X(vkCmdEndRenderPass) \
+    X(vkGetImageSubresourceLayout) X(vkDestroyPipelineCache) X(vkMergePipelineCaches) X(vkDestroyQueryPool) \
+    X(vkResetCommandBuffer)
 #define VK_FUNCS(X) VK_FUNCS_GLOBAL(X) VK_FUNCS_INSTANCE(X) VK_FUNCS_DEVICE(X)
 
 #define VKFN_DECL(n) extern PFN_##n n;

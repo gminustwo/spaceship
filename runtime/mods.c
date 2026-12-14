@@ -2,7 +2,7 @@
 // mods/ (where texture mods go too - those are image files, not parts: never listed here). A mod's parts are
 // found where such a mod has them, its archive unpacked into its folder as it comes:
 //   <mod>/romfs, <mod>/exefs, <mod>/cheats
-//   <mod>/atmosphere/contents/0100A3900C3E2000/... ("content" too: some mods' instructions spell it so),
+//   <mod>/atmosphere/contents/<title id>/... ("content" too: some mods' instructions spell it so),
 //   <mod>/contents/<that>/... , <mod>/<that>/...
 //   (and all that a few folders further down, when the archive held folders with the mod in them: a named folder, a
 //   RELEASE folder, an emulator's load/<that>/<mod name> - next to screenshots or readme folders; the nearest found)
@@ -12,13 +12,14 @@
 // romfs/: game files - each served in place of the game's own file of that path, or added to the game's RomFS when
 // it has none (services/fs.c rom_index, as the game opens its RomFS). cheats/: Atmosphere cheat files
 // (runtime/hle/cheatvm.c). exefs/: code patches (.ips / .pchtxt) for v1.0.1: the game's code is compiled ahead of
-// time, so they can't be applied as such - but a mod whose patches are all ones OrigamiRecomp has built in (Fl4sh's
+// time, so they can't be applied as such - but a mod whose patches are all ones StarshipRecomp has built in (Fl4sh's
 // mods: runtime/hle/game.c rt_known_patch) turns those on (rt_mod), so a mod folder brought over from an emulator
-// works as it did there. Other patches are logged and not used (the resolution and aspect ratio ones: OrigamiRecomp
+// works as it did there. Other patches are logged and not used (the resolution and aspect ratio ones: StarshipRecomp
 // renders at any resolution and shape itself).
 // The order decides when two mods have the same file: the higher one's is used. Order and switches are kept by
 // folder name in the settings (mods_order, mods_disabled); a new folder goes on, below the named ones. Changes are
 // used from the game's next start (a reboot to the title screen does).
+#include "title.h"
 #include "mods.h"
 
 #include <ctype.h>
@@ -35,7 +36,12 @@
 #include "settings.h"
 
 #define MODS_DIR "mods"
-#define TITLE_ID "0100a3900c3e2000"  // (Paper Mario: The Origami King; matched in any case)
+static const char *title_id_hex(void) {  // (matched in any case)
+    static char id[20];
+    snprintf(id, sizeof id, "%016llx", (unsigned long long)title_now()->title_id);
+    return id;
+}
+#define TITLE_ID title_id_hex()
 
 static ModInfo g_mods[MODS_MAX];
 static int g_n;
@@ -142,7 +148,7 @@ static uint32_t code_patches(const ModInfo *m, bool log) {
     if (d) closedir(d);
     if (log && words)
         LOG("[mods] %s: %d code patch words for v1.0.1, %s\n", m->name, words,
-            unknown ? "some not built into OrigamiRecomp - its code changes aren't used" : "all built in - on with it");
+            unknown ? "some not built into StarshipRecomp - its code changes aren't used" : "all built in - on with it");
     return unknown ? 0 : mask;
 }
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;

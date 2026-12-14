@@ -9,7 +9,7 @@
 //   6 Start, 9 AcquireInputBufferIndex(int*, int*), 10 GetInputBuffer(int, Buffer*),
 //   11 SendInputBufferForDecode(int, int off, int size, int64 time, uint32 flags),
 //   12 AcquireOutputBufferIndex(int*, int64*, uint32*, int*), 13 GetOutputBuffer(int, Buffer*),
-//   15 ReleaseOutputBufferIndex(int), 18 GetOutputBufferFormat(int, MediaData*).
+//   14 GetOutputBufferSize(int*, int*), 15 ReleaseOutputBufferIndex(int), 18 GetOutputBufferFormat(int, MediaData*).
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/time.h>
@@ -915,9 +915,13 @@ RT_ON_RESET(movie_reset) {
     g_nbuf_pool = 0;  // (the HLE heap starts over)
 }
 
-static void dec_get_counts(Cpu *c) {  // slot 14: (int*, int64*) queried after Configure
-    if (c->x[1]) *(int32_t *)(uintptr_t)c->x[1] = 0;
-    if (c->x[2]) *(int64_t *)(uintptr_t)c->x[2] = 0;
+// slot 14: GetOutputBufferSize(int *size, int *alignment): a game that asks brings a buffer of its own for each frame
+// (Pikmin 2's player allocates one this size and has GetOutputBuffer fill it): NV12 packed, from its first frame on
+static void dec_get_output_buffer_size(Cpu *c) {
+    Decoder *d = self_state(c);
+    if (d->video) d->packed_out = true;
+    if (c->x[1]) *(int32_t *)(uintptr_t)c->x[1] = (int32_t)d->out_cap;
+    if (c->x[2]) *(int32_t *)(uintptr_t)c->x[2] = 256;
     c->x[0] = 0;
 }
 
@@ -926,7 +930,7 @@ HLE_FUNC("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11Dec
     if (!vt) {
         HostFn f[19] = {dec_dtor, dec_dtor, dec_configure, dec_register_events, dec_get_output_format,
                         dec_start, dec_stop, ok, ok, dec_acquire_input, dec_get_input_buffer, dec_send_input,
-                        dec_acquire_output, dec_get_output_buffer, dec_get_counts, dec_release_output, ok,
+                        dec_acquire_output, dec_get_output_buffer, dec_get_output_buffer_size, dec_release_output, ok,
                         movie_log_slot, dec_get_output_buffer_format};
         vt = g_dec_vt = make_vtable(f, 19, "Decoder");
     }

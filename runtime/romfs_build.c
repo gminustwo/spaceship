@@ -282,12 +282,28 @@ static bool copy_dir(Dir *d, const char *dst, uint64_t *done, uint64_t total, vo
     return true;
 }
 
-#include "romfs_files.h"
+#include "title.h"
 
-int romfs_game_file_count(void) { return (int)(sizeof k_romfs_files / sizeof *k_romfs_files); }
-const char *romfs_game_file_path(int i) { return i >= 0 && i < romfs_game_file_count() ? k_romfs_files[i].path : NULL; }
+// Each game's own files: names and sizes only
+typedef struct { const char *path; unsigned long long size; } GameFile;
+static const GameFile k_files_pikmin1[] = {
+#include "romfs_files_pikmin1.inc"
+};
+static const GameFile k_files_pikmin2[] = {
+#include "romfs_files_pikmin2.inc"
+};
+static const struct { const GameFile *files; int n; } k_game_files[TITLE_COUNT] = {
+    [TITLE_PIKMIN1] = {k_files_pikmin1, (int)(sizeof k_files_pikmin1 / sizeof *k_files_pikmin1)},
+    [TITLE_PIKMIN2] = {k_files_pikmin2, (int)(sizeof k_files_pikmin2 / sizeof *k_files_pikmin2)},
+};
+
+int romfs_game_file_count(void) { return k_game_files[title_index()].n; }
+const char *romfs_game_file_path(int i) {
+    return i >= 0 && i < romfs_game_file_count() ? k_game_files[title_index()].files[i].path : NULL;
+}
 
 int romfs_check_files(const char *dir, int *wrong_size, RomfsCheckFn each, void *ctx) {
+    const GameFile *k_romfs_files = k_game_files[title_index()].files;
     int missing = 0, wrong = 0;
     for (int i = 0; i < romfs_game_file_count(); i++) {
         char p[2048];

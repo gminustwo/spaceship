@@ -1,6 +1,6 @@
 // Save sync (save_sync.h): the game's save, user/save/save_0 (cf.bin, dataNN.bin), synced through the shared
 // recomp-saves engine (runtime/sync, C++17: copied from the recomp-saves project unchanged) as the server's game
-// "origami", set "saves". The engine asks the server before PLAY and downloads a newer save, uploads each save the game
+// the game's key (runtime/title.c), set "saves". The engine asks the server before PLAY and downloads a newer save, uploads each save the game
 // commits, and asks the player which save to keep when both changed. The hooks: runtime/main.c (here, before each
 // boot, after each teardown), services/fs.c (the game's Commit), nvn/vulkan/device.c (quitting), and the "Save sync"
 // parts of the start screen (ui/launcher.mm) and the in-game menu's Quit tab (ui/menu.mm). Each step is an "[sync]"
@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "title.h"
 #include "paths.h"
 #include "rt.h"
 #include "save_sync.h"
@@ -44,11 +45,11 @@ void save_sync_start(void) {
     if (test_run() && !(t && atoi(t))) return;
     char user[1100], save[1200], version[64];
     snprintf(user, sizeof user, "%s" SEP "user", rt_data_root());
-    snprintf(save, sizeof save, "%s" SEP "save" SEP "save_0", user);  // (services/fs.c: the game's save mount)
+    snprintf(save, sizeof save, "%s" SEP "%s" SEP "save" SEP "save_0", user, title_now()->key);  // (services/fs.c: the game's save mount)
     extern const char *rt_version(void);  // runtime/ui/launcher.mm
-    snprintf(version, sizeof version, "OrigamiRecomp %s", rt_version());
+    snprintf(version, sizeof version, "StarshipRecomp %s", rt_version());
     static const char *const skip[] = {"*.pending", NULL};  // (a save being written: services/fs.c, renamed at the Commit)
-    RecompSavesSetup s = {.game = "origami", .set = "saves", .user_dir = user, .save_dir = save, .skip = skip,
+    RecompSavesSetup s = {.game = title_now()->key, .set = "saves", .user_dir = user, .save_dir = save, .skip = skip,
                           .port_version = version, .log = sync_log, .note = sync_note};
     recomp_saves_start(&s);
 }

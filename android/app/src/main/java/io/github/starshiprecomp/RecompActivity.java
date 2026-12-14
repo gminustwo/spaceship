@@ -1,4 +1,4 @@
-package io.github.origamirecomp;
+package io.github.starshiprecomp;
 
 import org.libsdl.app.SDLActivity;
 

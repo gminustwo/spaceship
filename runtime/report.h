@@ -1,4 +1,4 @@
-// Bug reports sent from OrigamiRecomp to its GitHub Issues, with the log (runtime/report.c; the Report a bug tab,
+// Bug reports sent from StarshipRecomp to its GitHub Issues, with the log (runtime/report.c; the Report a bug tab,
 // runtime/ui/menu.mm).
 #pragma once
 #include <stdbool.h>
@@ -31,11 +31,11 @@ typedef struct {
 } ReportState;
 
 // The logs that can be sent: the session logs in user/logs (runtime/log.c: one per play session,
-// origamirecomp_<date>_<time>.log, the newest 10 kept), newest first - this session's among them while it writes one
+// starshiprecomp_<date>_<time>.log, the newest 10 kept), newest first - this session's among them while it writes one
 #define REPORT_MAX_LOGS 10
 typedef struct {
     char path[1024];
-    char name[64];           // "origamirecomp_2026-12-04_09-56-39.log"
+    char name[64];           // "starshiprecomp_2026-12-04_09-56-39.log"
     char started[32];        // when its session started, from its name: "Dec 04, 09:56"
     bool this_run;           // the log this session writes
     int64_t size;            // bytes
@@ -61,9 +61,9 @@ void report_sign_out(void);          // forgets the sign-in (it's only kept in m
 // REP_SIGNED_IN: sends the log, then the issue that links it (on a thread of its own); false if it can't start
 bool report_send(const ReportForm *f);
 void report_sent_done(void);         // REP_SENT: back to REP_SIGNED_IN, for another report
-const char *report_repo(void);       // "gminustwo/origamirecomp"
+const char *report_repo(void);       // "gminustwo/starshiprecomp"
 const char *report_platform(void);   // the Bug report form's Platform answer for this copy
-// What OrigamiRecomp knows of the setup, for the form's Your setup (the controller, Steam, the display, the frame rate,
+// What StarshipRecomp knows of the setup, for the form's Your setup (the controller, Steam, the display, the frame rate,
 // HDR, the upscaler, mods, the GPU)
 void report_setup_text(char *buf, size_t n);
 // The Bug report form on GitHub with the fields filled in as far as a link can (not the log: it's dragged in there)

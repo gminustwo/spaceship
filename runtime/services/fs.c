@@ -9,6 +9,7 @@
 
 #include <pthread.h>
 
+#include "../title.h"
 #include "../achievements.h"
 #include "../hle.h"
 #include "../ipc.h"
@@ -22,7 +23,14 @@
 #define FS_TARGET_LOCKED MAKE_RESULT(2, 7)
 #define FS_NOT_EMPTY MAKE_RESULT(2, 8)
 
-const char *g_save_dir = "user/save";  // (runtime/paths.c: the player's files in user/)
+const char *g_save_dir;  // user/<game>/save (runtime/paths.c: the player's files in user/); save_dir_default, unless a test's
+static const char *save_dir_default(void) {
+    static char dir[96];
+    snprintf(dir, sizeof dir, "user/%s", title_now()->key);
+    mkdir(dir, 0755);
+    snprintf(dir, sizeof dir, "user/%s/save", title_now()->key);
+    return dir;
+}
 
 // ------------------------------------------------------------------ the base RomFS image
 // The game reads its data as one raw RomFS image. It's served from the player's romfs/ folder: the header and tables
@@ -115,7 +123,7 @@ static void log_odd_file(void *ctx, const char *path, long long have, unsigned l
 static void base_open(void) {
     if (g_base_open) return;
     char path[1100], why[256] = "";
-    snprintf(path, sizeof path, "%s/mobj", g_romfs_dir);
+    snprintf(path, sizeof path, "%s/%s", g_romfs_dir, title_now()->marker);
     struct stat sb;
     if (stat(path, &sb) == 0 && romfs_layout(g_romfs_dir, &g_base, why, sizeof why)) {
         LOG("[fs] romfs: %d files served from %s\n", g_base.nfiles, g_romfs_dir);
@@ -124,7 +132,7 @@ static void base_open(void) {
             LOG("[fs] romfs: %d of the game's %d files missing - the game can't start without them: set the game "
                 "files up again on the start screen (from a new extract of the game's romfs)\n",
                 missing, romfs_game_file_count());
-        if (wrong) LOG("[fs] romfs: %d of the game's files at another size than v1.0.1's (changed, or cut short)\n", wrong);
+        if (wrong) LOG("[fs] romfs: %d of the game's files at another size than v%s's (changed, or cut short)\n", wrong, title_now()->version);
         if (getenv("LARECOMP_ROMFS_VERIFY")) {  // (debug) the served image against a romfs.bin built before, byte for byte
             snprintf(path, sizeof path, "%s.bin", g_romfs_dir);
             int fd = open(path, O_RDONLY);
@@ -197,7 +205,7 @@ RT_ON_RESET(fs_reset) {
     npatches = 0;
     rom_files = NULL, rom_nfiles = 0, rom_data_off = 0;
     base_close();
-    g_save_dir = "user/save";
+    g_save_dir = NULL;
 }
 
 static int rom_cmp(const void *a, const void *b) {
@@ -943,7 +951,7 @@ static uint32_t errno_result(void) {
 }
 
 // files under the host save directory (logged)
-static bool is_save_path(const char *p) { return !strncmp(p, g_save_dir, strlen(g_save_dir)); }
+static bool is_save_path(const char *p) { return g_save_dir && !strncmp(p, g_save_dir, strlen(g_save_dir)); }
 
 static void file(Service *s, IpcReq *req, IpcResp *resp) {
     HostFile *f = s->state;
@@ -1096,6 +1104,10 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
         break;
     }
     case 8: {  // OpenFile(mode): a save file opened for writing works on its working copy; reads see one made already
+        // (a folder isn't a file: not found, as on the Switch - Windows says access denied, Linux opens it. Hagi looks
+        // for its save folder that way: as a file, then as a folder)
+        struct stat as_dir;
+        if (stat(p, &as_dir) == 0 && S_ISDIR(as_dir.st_mode)) { resp->result = FS_PATH_NOT_FOUND; break; }
         uint32_t mode = IN(uint32_t, 0);
         char work[2100];
         struct stat sb;
@@ -1139,6 +1151,7 @@ static void filesystem(Service *s, IpcReq *req, IpcResp *resp) {
 
 static Service *open_host_fs(const char *sub) {
     HostFs *fs = calloc(1, sizeof *fs);
+    if (!g_save_dir) g_save_dir = save_dir_default();
     if (getenv("LARECOMP_SAVE_DIR")) g_save_dir = getenv("LARECOMP_SAVE_DIR");  // test runs use a scratch copy
     snprintf(fs->root, sizeof fs->root, "%s/%s", g_save_dir, sub);
     char cmd[1200];
@@ -1183,7 +1196,7 @@ GameFiles *game_files_open(void) {
     if (!g_romfs_dir) return NULL;
     char p[1100];
     struct stat sb;
-    snprintf(p, sizeof p, "%s/mobj", g_romfs_dir);
+    snprintf(p, sizeof p, "%s/%s", g_romfs_dir, title_now()->marker);
     if (stat(p, &sb) != 0) return NULL;
     GameFiles *g = calloc(1, sizeof *g);
     if (g) snprintf(g->dir, sizeof g->dir, "%s", g_romfs_dir);  // (each file opened as it's read)
