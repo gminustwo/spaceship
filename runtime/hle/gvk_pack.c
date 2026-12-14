@@ -520,6 +520,7 @@ static void start(void) {  // (at a game's first texture)
     }
     g_use = g_settings.texture_mods && g_n;
     g_on = true;  // (the button prompts, if nothing else)
+    prompts_dump();
 }
 
 // The hooks (tools/patches.py), in the function that finds the texture for one of the eight slots of a draw:

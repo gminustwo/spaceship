@@ -24,8 +24,52 @@ static const struct { const char *name; Side side; } g_files[] = {
 static struct { uint64_t screen; Side side; } g_screens[16];
 static int g_next;
 
+// Every screen's file, and which were drawn this frame and the last: what the player is doing (hud_in_play)
+#define SCREENS 512
+static struct { uint64_t screen; char name[20]; uint32_t drawn; } g_all[SCREENS];  // (by address: open addressing, the oldest goes)
+static uint32_t g_frame = 1;
+static _Atomic bool g_play;
+static int all_slot(uint64_t screen) {
+    int s = (int)(screen / 8 * 2654435761u >> 12 & (SCREENS - 1));
+    for (int i = 0; i < 24; i++, s = (s + 1) & (SCREENS - 1)) if (g_all[s].screen == screen || !g_all[s].screen) return s;
+    return s;
+}
+static void seen(uint64_t screen) {
+    int s = all_slot(screen);
+    if (g_all[s].screen == screen) g_all[s].drawn = g_frame;
+}
+void hud_frame(void) {  // (a picture is done: gvk_wide.c wide_frame)
+    if (ENV("LARECOMP_WIDE_LOG")) {
+        static char last[600];
+        char now[600] = "";
+        for (int i = 0; i < SCREENS; i++)
+            if (g_all[i].screen && g_all[i].drawn == g_frame && !strstr(now, g_all[i].name)) strncat(now, g_all[i].name, sizeof now - strlen(now) - 2), strcat(now, " ");
+        if (strcmp(now, last)) LOG("[wide] drawn: %s\n", now), strcpy(last, now);
+    }
+    // In play: the HUD is there and no other screen is. (Pikmin 1 draws its menus, messages and pictures of them over the
+    // HUD, or without it; Pikmin 2's HUD goes while anything else is up. The games draw every other picture.)
+    static uint32_t hud, other;
+    for (int i = 0; i < SCREENS; i++) {
+        if (!g_all[i].screen || g_all[i].drawn != g_frame) continue;
+        const char *n = g_all[i].name;
+        if (!strncmp(n, "play", 4) ? strcmp(n, "play_day") != 0 : !strcmp(n, "orima") || !strncmp(n, "challenge_", 10)) hud = g_frame;
+        else if (title_index() == TITLE_PIKMIN1 && strncmp(n, "play", 4) && strncmp(n, "count", 5) && strncmp(n, "sund", 4)) other = g_frame;
+    }
+    g_play = hud && g_frame - hud < 6 && !(other && g_frame - other < 6);
+    g_frame++;
+}
+bool hud_in_play(void) { return g_play; }
+
 static void note(uint64_t screen, uint64_t name_at) {
     const char *name = (const char *)(uintptr_t)name_at;
+    {
+        const char *file = name ? strrchr(name, '/') : NULL;
+        int s = all_slot(screen);
+        g_all[s].screen = screen, g_all[s].drawn = 0;
+        snprintf(g_all[s].name, sizeof g_all[s].name, "%s", file ? file + 1 : name ? name : "");
+        char *dot = strrchr(g_all[s].name, '.');
+        if (dot) *dot = 0;
+    }
     Side side = MIDDLE;
     if (name)
         for (size_t i = 0; i < sizeof g_files / sizeof *g_files; i++) if (!strcmp(name, g_files[i].name)) side = g_files[i].side;
@@ -49,11 +93,13 @@ void rt_hud_load1(Cpu *c) { note(c->x[0], c->x[1]); }  // (the screen, the file'
 void rt_hud_load2(Cpu *c) { note(c->x[2], c->x[1]); }  // (the group it's added to, the file's name, the screen)
 static bool g_moved;  // Pikmin 1's screen being drawn is one moved out
 void rt_hud_draw1(Cpu *c) {  // (screen, x, y, ..)
+    seen(c->x[0]);
     float d = shift(c->x[0], 640);
     g_moved = d != 0;
     c->x[1] = (uint32_t)((int32_t)c->x[1] + (int32_t)lroundf(d));
 }
 void rt_hud_draw2(Cpu *c) {  // (screen; x and y as floats)
+    seen(c->x[0]);
     uint32_t b = (uint32_t)c->v[0];
     float x;
     memcpy(&x, &b, 4);

@@ -15,6 +15,7 @@ int glyphs_last_device(void);  // GLYPH_DEV_*, -1: nothing used yet (runtime/hle
 // stays. Shape GA_*, input BIND_*, extra: as the icon tables in glyphs.c have them.
 typedef struct { uint64_t hash; uint8_t shape; int8_t input; int8_t extra; } GlyphIcon;
 bool glyph_icon_spec(const GlyphIcon *ic, void *spec);
+bool glyph_icon_spec_play(const GlyphIcon *ic, void *spec);  // what it is in play, whatever is on the screen
 const uint8_t *glyph_font(void);  // the labels' font (NULL: not there)
 // Once a frame (input.c): the icons to show worked out again; a change bumps the generation
 void glyphs_frame(void);

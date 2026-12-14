@@ -98,13 +98,95 @@ static const Prompt k_prompts[] = {
 };
 enum { N = sizeof k_prompts / sizeof *k_prompts };
 
-int prompt_find(uint64_t hash) {
+
+// The pages that show the controls: one big picture for each language, their buttons drawn in it, always in the same places
+// - but for the + or - after "Motion controls", which comes where the words end. What each does is said for play.
+enum { PG_1, PG_2, PG_LEADER, PAGES };
+typedef struct { GlyphIcon icon; float x, y, r; } Spot;
+static const Spot k_spots[PAGES][12] = {
+    [PG_1] = {{{0, GA_TRIGGER, BIND_ZL, 0}, 627, 223, 25}, {{0, GA_STICK, BIND_LSTICK, 1}, 627, 339, 27}, {{0, GA_STICK, BIND_LSTICK, 0}, 627, 715, 26},
+              {{0, GA_TRIGGER, BIND_ZR, 0}, 1291, 223, 25}, {{0, GA_CIRCLE, BIND_X, 0}, 1291, 385, 26}, {{0, GA_CIRCLE, BIND_A, 0}, 1291, 495, 26},
+              {{0, GA_CIRCLE, BIND_B, 0}, 1291, 606, 26}, {{0, GA_RECT, BIND_L, 0}, 1291, 716, 25}, {{0, GA_STICK, BIND_RSTICK, 0}, 1400, 715, 26},
+              {{0, GA_STICK, BIND_RSTICK, 0}, 1291, 879, 26}, {{0, GA_CIRCLE, BIND_MINUS, 0}, 0, 815, 24}},
+    [PG_2] = {{{0, GA_TRIGGER, BIND_ZL, 0}, 626, 223, 27}, {{0, GA_STICK, BIND_LSTICK, 1}, 628, 514, 30}, {{0, GA_STICK, BIND_LSTICK, 0}, 628, 616, 28},
+              {{0, GA_TRIGGER, BIND_ZR, 0}, 1291, 223, 27}, {{0, GA_CIRCLE, BIND_X, 0}, 1291, 474, 28}, {{0, GA_CIRCLE, BIND_A, 0}, 1291, 577, 28},
+              {{0, GA_CIRCLE, BIND_B, 0}, 1291, 680, 28}, {{0, GA_RECT, BIND_L, 0}, 1291, 829, 27}, {{0, GA_STICK, BIND_RSTICK, 0}, 1397, 829, 28},
+              {{0, GA_STICK, BIND_RSTICK, 0}, 1291, 933, 28}, {{0, GA_CIRCLE, BIND_PLUS, 0}, 0, 750, 24}},
+    [PG_LEADER] = {{{0, GA_CIRCLE, BIND_Y, 0}, 0, 369, 28}},  // (Pikmin 2 with both captains: a line of its own)
+};
+static const struct { uint64_t hash; int title, page; float x; } k_pages[] = {
+    {0xa9db35d3b5122c1eull, 0, PG_1, 456},
+    {0x2b2d0b01b2c29fe5ull, 0, PG_1, 272},
+    {0x2caa7deb00d67616ull, 0, PG_1, 274},
+    {0x69f9df41c598fe60ull, 0, PG_1, 274},
+    {0x9292eed919b60ab9ull, 0, PG_1, 480},
+    {0xa030d209ad209e54ull, 0, PG_1, 534},
+    {0xb786033acf5a8e48ull, 0, PG_1, 534},
+    {0xb8bfb9f3ead98781ull, 0, PG_1, 386},
+    {0xba3bac38c572f794ull, 0, PG_1, 302},
+    {0xda7884355a416b69ull, 0, PG_1, 634},
+    {0x2349018eae66ff3aull, 0, PG_1, 386},
+    {0x276f1527445d2c14ull, 0, PG_1, 302},
+    {0x5d35bb10aaa92afeull, 0, PG_1, 518},
+    {0x715b8d67f30c88d4ull, 0, PG_1, 634},
+    {0xb4aad8837091efbdull, 1, PG_2, 272},
+    {0xa5dea850fb26d8efull, 1, PG_2, 380},
+    {0x3c16819aed41a2baull, 1, PG_2, 381},
+    {0xbee2c7b9691630c8ull, 1, PG_2, 525},
+    {0xca8e7a5ad3e766fdull, 1, PG_2, 614},
+    {0x47cba4a886191094ull, 1, PG_2, 504},
+    {0x68345c5f5d5c15a8ull, 1, PG_2, 525},
+    {0x3cd83cbffd9edd38ull, 1, PG_2, 614},
+    {0x5b138546bfddd116ull, 1, PG_2, 476},
+    {0x306a21edae01eaacull, 1, PG_2, 476},
+    {0xb5b3ff7b706dfea0ull, 1, PG_2, 302},
+    {0xef6d22aa305598b1ull, 1, PG_2, 282},
+    {0x313d846bdbc2cd45ull, 1, PG_2, 272},
+    {0x821efb54f1eec1dbull, 1, PG_LEADER, 330},
+    {0xda742b48749f961eull, 1, PG_LEADER, 330},
+    {0x3fe90091c3c82326ull, 1, PG_LEADER, 330},
+    {0x95238afab0258814ull, 1, PG_LEADER, 330},
+    {0xa68f4444d22d8212ull, 1, PG_LEADER, 330},
+    {0xc0d56a7cbc7ea511ull, 1, PG_LEADER, 330},
+    {0xc81f042d866a2909ull, 1, PG_LEADER, 330},
+    {0xdd7c228b9aae8ab4ull, 1, PG_LEADER, 330},
+    {0x577feaf6d1fb9461ull, 1, PG_LEADER, 332},
+    {0x8ecfe9b928ccce3cull, 1, PG_LEADER, 330},
+    {0x7b90efc6a9f11865ull, 1, PG_LEADER, 330},
+    {0xeb14e8a055c42332ull, 1, PG_LEADER, 330},
+    {0x466dac23f34f6163ull, 1, PG_LEADER, 330},
+};
+enum { NPAGES = sizeof k_pages / sizeof *k_pages };
+
+int prompt_find(uint64_t hash) {  // (a page: N on)
     int t = title_index();
     for (int i = 0; i < N; i++) if (k_prompts[i].hash == hash && k_prompts[i].title == t) return i;
+    for (int i = 0; i < NPAGES; i++) if (k_pages[i].hash == hash && k_pages[i].title == t) return N + i;
     return -1;
 }
 
+static bool page_specs(int i, GaSpec s[12], bool on[12]) {
+    bool any = false;
+    for (int k = 0; k < 12; k++) {
+        const Spot *p = &k_spots[k_pages[i].page][k];
+        on[k] = p->r > 0 && glyph_icon_spec_play(&p->icon, &s[k]);
+        if (!on[k]) memset(&s[k], 0, sizeof s[k]);
+        any |= on[k];
+    }
+    return any;
+}
+
 bool prompt_spec(int i, GaSpec *s) {
+    if (i >= N) {  // (a page: its buttons' symbols, told apart by a number made of them all)
+        GaSpec all[12];
+        bool on[12];
+        if (!page_specs(i - N, all, on)) return false;
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (size_t k = 0; k < sizeof all; k++) h = (h ^ ((const uint8_t *)all)[k]) * 0x100000001b3ull;
+        memset(s, 0, sizeof *s);
+        memcpy(s->keys, &h, sizeof h);
+        return true;
+    }
     const Prompt *p = &k_prompts[i];
     GlyphIcon ic = p->icon;
     ic.extra = p->extra == PE_WHOLE && ic.shape == GA_DOTS ? -1 : p->extra < PE_WHOLE ? (int8_t)p->extra : 0;
@@ -146,7 +228,44 @@ static SDL_Surface *game_picture(uint64_t hash) {
     return s;
 }
 
+static bool page_draw(int i, ModImage *m) {
+    GaSpec s[12];
+    bool on[12];
+    page_specs(i, s, on);
+    SDL_Surface *g = game_picture(k_pages[i].hash);
+    if (!g) return false;
+    for (int k = 0; k < 12; k++) {
+        const Spot *p = &k_spots[k_pages[i].page][k];
+        if (!on[k]) continue;
+        float X = p->x ? p->x : k_pages[i].x;
+        int r = (int)(p->r * 1.36f), h = (int)p->r + 1, w = 2 * r, x0 = (int)X - r, y0 = (int)p->y - h;
+        bool press = p->icon.shape == GA_STICK && p->icon.extra == 1;  // (an arrow above it, for the press)
+        int from = (int)(X + p->r + 7), up = press ? 10 : 3;  // (the bar goes on plain to the right of each: the old one's place is filled from there)
+        for (int y = y0 - up; y < y0 + 2 * h + 4; y++) {
+            uint8_t *row = (uint8_t *)g->pixels + (size_t)y * g->pitch;
+            for (int x = (int)(X - p->r - 4); x <= (int)(X + p->r + 4); x++) memcpy(row + x * 4, row + from * 4, 4);
+        }
+        GaButton b = {GB_GRAY, 0.5f, 0.5f, 0.5f, 1, -1, 0};
+        uint8_t *px = malloc((size_t)w * 2 * h * 4);
+        glyph_art_button(px, w, 2 * h, &b, &s[k], glyph_font());
+        for (int y = 0; y < 2 * h; y++)
+            for (int x = 0; x < w; x++) {
+                const uint8_t *q = px + ((size_t)y * w + x) * 4;
+                uint8_t *o = (uint8_t *)g->pixels + (size_t)(y0 + y) * g->pitch + (x0 + x) * 4;
+                int a = q[3], rest = o[3] * (255 - a) / 255, sum = a + rest;
+                for (int c = 0; c < 3 && sum; c++) o[c] = (uint8_t)((q[c] * a + o[c] * rest) / sum);
+                o[3] = (uint8_t)sum;
+            }
+        free(px);
+    }
+    bool ok = texmods_set_rgba(m, (const uint8_t *)g->pixels, (uint32_t)g->w, (uint32_t)g->h, (uint64_t)g->pitch);
+    if (ok) m->levels = 1;  // (a page fills the screen: as sharp as the game's own, which has no smaller levels either)
+    SDL_DestroySurface(g);
+    return ok;
+}
+
 bool prompt_draw(int i, const GaSpec *s, ModImage *m) {
+    if (i >= N) return page_draw(i - N, m);
     const Prompt *p = &k_prompts[i];
     GaButton b = {p->style, p->cx, p->cy, p->r, p->sx, p->extra == PE_TILT_UP ? GD_UP : p->extra == PE_TILT_DOWN ? GD_DOWN : -1,
                   p->extra == PE_ARROW && s->sym == GS_TEXT ? (p->icon.input == BIND_L ? -1 : 1) : 0};
@@ -169,4 +288,20 @@ bool prompt_draw(int i, const GaSpec *s, ModImage *m) {
     bool ok = texmods_set_rgba(m, px, (uint32_t)w, (uint32_t)h, (uint64_t)w * 4);
     free(px);
     return ok;
+}
+
+// (debug) LARECOMP_PROMPTS_DUMP=<folder>: every one of the game's, as it'd be drawn now
+void prompts_dump(void) {
+    const char *dir = ENV("LARECOMP_PROMPTS_DUMP");
+    for (int i = 0; dir && i < N + NPAGES; i++) {
+        uint64_t hash = i < N ? k_prompts[i].hash : k_pages[i - N].hash;
+        GaSpec s;
+        ModImage m = {0};
+        if ((i < N ? k_prompts[i].title : k_pages[i - N].title) != title_index() || !prompt_spec(i, &s) || !prompt_draw(i, &s, &m)) continue;
+        char path[600];
+        snprintf(path, sizeof path, "%s/%d_%03d_%016llx.png", dir, title_index() + 1, i, (unsigned long long)hash);
+        SDL_Surface *o = SDL_CreateSurfaceFrom((int)m.w, (int)m.h, SDL_PIXELFORMAT_ABGR8888, m.data, (int)m.w * 4);
+        if (o) SDL_SavePNG(o, path), SDL_DestroySurface(o);
+        free(m.data);
+    }
 }

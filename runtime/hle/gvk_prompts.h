@@ -8,4 +8,5 @@
 
 int prompt_find(uint64_t hash);                             // by Hagi's hash of the texture; -1: not a prompt
 bool prompt_spec(int i, GaSpec *s);                         // what it is now; false: the game's own picture stays
+void prompts_dump(void);                                    // (debug)
 bool prompt_draw(int i, const GaSpec *s, ModImage *m);      // that, drawn (m: as texmods_load_file leaves it)
