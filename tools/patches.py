@@ -96,6 +96,12 @@ def no_damage(gen, b):
     return '{ extern int rt_cheat_hit(Cpu *, int); if (rt_cheat_hit(c, 0)) c->v[0] = (uint32_t)c->v[1]; else { ' + own(gen, b) + ' } }'
 
 
+def packs(data, hashed, new, bound):
+    """Texture packs (runtime/hle/gvk_pack.c): Hagi working out a texture's hash from its contents, and giving one of a
+    draw's slots its texture."""
+    return {data: before('rt_pack_data'), hashed: before('rt_pack_hashed'), new: before('rt_pack_new'), bound: before('rt_pack_bound')}
+
+
 # Hagi's assertion reporter (file or expression, ..., a printf format and its arguments), at its first instruction: what
 # it's given goes in the log (runtime/hle/game.c rt_hagi_assert). The same code in both games.
 GAMES = {
@@ -111,6 +117,7 @@ GAMES = {
                                0x7000085698: lambda gen, a: '{ extern int rt_cheat_hit(Cpu *, int); if (!rt_cheat_hit(c, 1)) { ' + own(gen, a) + ' } }',
                                0x7000001abc: before('rt_cheat_clock1'),  # WorldClock::update(how fast)
                                0x7000106aa8: lambda gen, a: '{ extern int rt_pane_off(Cpu *); if (rt_pane_off(c)) return; } ' + own(gen, a),
+                               **packs(0x700016d264, 0x700016a284, 0x700016a29c, 0x700016a0e8),
                                **hagi_patches((0x70001cdf50, 0x70001dfa68), 0x70001ce488, 0x70001ce480, 0x70001b7c34,
                                               0x70001bfb34, 0x70001c6bfc, 0x70002e58b0,
                                               0x70002e5308, 0x70002e6208, 0x70002d8534, 0x7000156b50)}, variants={}, light=set()),
@@ -122,6 +129,7 @@ GAMES = {
                                0x70000d0be0: before('rt_cheat_damage2'), 0x70000d0a28: before('rt_cheat_damage2'),
                                # TimeMgr::update
                                0x70001c900c: lambda gen, a: '{ extern int rt_cheat_clock2(Cpu *); if (rt_cheat_clock2(c)) return; } ' + own(gen, a),
+                               **packs(0x7000252b84, 0x700024fb7c, 0x700024fb94, 0x700024f9e0),
                                **hagi_patches((0x70002b2ed0, 0x70002c4f48), 0x70002b3408, 0x70002b3400, 0x70002c503c,
                                               0x700029f554, 0x70002ab7ec, 0x70004b0dd0,
                                               0x70004b0828, 0x70004b1728, 0x70004a3284, 0x700023c440)}, variants={}, light=set()),

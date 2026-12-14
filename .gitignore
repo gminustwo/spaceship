@@ -12,6 +12,7 @@ build/
 /cache/
 save/
 /mods/
+/dump/
 /user/
 /logs/
 /liftoff.ini

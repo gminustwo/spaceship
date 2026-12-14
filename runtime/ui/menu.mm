@@ -500,6 +500,7 @@ extern "C" bool game_temporal_upscalers(void);  // runtime/hle/game.c: DLSS and 
 extern "C" void vk_shader_record_counts(int *programs, int *pipelines);  // runtime/nvn/vulkan/exec.c
 extern "C" int texmods_count(void);                                      // runtime/nvn/vulkan/texmods.c
 extern "C" const char *texmods_folder(void);
+extern "C" int pack_count(void);                                         // runtime/hle/gvk_pack.c
 extern "C" int vk_hdr_status(void);  // runtime/nvn/vulkan/hdr.c: 0 no HDR display, 1 available, 2 on now
 extern "C" const char *vk_api_status(void);  // runtime/nvn/vulkan/device.c: the graphics API in use
 extern "C" float vk_hdr_ui_nits(void);  // (the same: HUD brightness in nits)
@@ -1223,7 +1224,25 @@ static void tab_mods(void) {
     if (move_from >= 0) { mods_move(move_from, move_to); settings_save(); }
     if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in Liftoff's folder: where mods go."))
         open_mods_folder();
-    if (!NVN_GAME) { opt_end(); return; }  // (below: textures loaded through NVN)
+    if (!NVN_GAME) {  // (runtime/hle/gvk_pack.c)
+        opt_section("Texture packs");
+        char d[1100];
+        snprintf(d, sizeof d,
+                 "Draws the pictures of a texture pack in place of the game's own. Packs made for the GameCube and Wii games in "
+                 "Dolphin work here: put the pack's folder in the mods folder as it is. PNG and DDS files, named as Dolphin names "
+                 "them (tex1_...).\n\nFrom the game's next start. Found: %d picture%s.", pack_count(), pack_count() == 1 ? "" : "s");
+        if (opt_toggle("Use texture packs", &g_settings.texture_mods, true, d)) settings_save();
+        if (opt_toggle("Load texture packs ahead", &g_settings.texture_prefetch, false,
+                       "Loads the whole pack as the game starts, so no picture changes while you look at it. Takes as much graphics "
+                       "memory as the pack is big. Off: each picture is loaded when it's first needed.\n\nFrom the game's next start."))
+            settings_save();
+        if (opt_toggle("Dump textures", &g_settings.dump_textures, false,
+                       "For making texture packs: each picture the game draws, as you play, is saved as a PNG under the name a pack "
+                       "gives it, in Liftoff's dump folder.\n\nFrom the game's next start."))
+            settings_save();
+        opt_end();
+        return;
+    }
     opt_section("Texture mods");
     {   // (runtime/nvn/vulkan/texmods.c)
         char d[1100];
