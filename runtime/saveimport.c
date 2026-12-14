@@ -7,9 +7,9 @@
 //    user id at 8, type at 0x20 (1 account, 3 device) - in its ExtraData1 / ExtraData0 beside (LibHac's directory
 //    saves), or else in the save index (bis/system/save/8000000000000000/0/imkvdb.arc: "IMKV", count at 8, then
 //    "IMEN" key-size value-size key value: the attribute, then the save id). Names: system/Profiles.json.
-// Paper Mario: The Origami King's save: cf.bin (its settings, 256 bytes) and a dataNN.bin per save file (data00.bin,
-// about 133 KB: the first) - a folder the player picks is checked by those names (an Eden save, 2026-12-01). The game reads them
-// from the save mount's root, user/save/save_0 (runtime/services/fs.c), as the emulators keep them.
+// A Pikmin save: Application/pikmin1.dat (or pikmin2.dat), all three Ship's Logs in it. A folder the player picks is
+// checked for it. The game reads it from the save mount's root, user/<game>/save/save_0 (runtime/services/fs.c), as the
+// emulators keep it.
 #include "title.h"
 #include "saveimport.h"
 
@@ -38,7 +38,10 @@ static const char *title_hex(void) {
 
 static const char *save_root(void) {  // (as services/fs.c: test runs use a scratch folder)
     const char *d = getenv("LARECOMP_SAVE_DIR");
-    return d && *d ? d : "user/save";
+    if (d && *d) return d;
+    static char p[96];
+    snprintf(p, sizeof p, "user/%s/save", title_now()->key);
+    return p;
 }
 
 const char *saves_dir(void) {
@@ -254,17 +257,11 @@ static void find_ryujinx(const char *root, const char *name, FoundSave *out, int
 }
 
 // ---- the game's save files: a save file's dataNN.bin in dir
-static bool game_save_in(const char *dir) {
-    DIR *d = opendir(dir);
-    bool found = false;
-    struct dirent *e;
-    while (d && !found && (e = readdir(d))) {
-        const char *n = e->d_name;
-        found = strlen(n) == 10 && !strncasecmp(n, "data", 4) && isdigit((unsigned char)n[4]) &&
-                isdigit((unsigned char)n[5]) && !strcasecmp(n + 6, ".bin");
-    }
-    if (d) closedir(d);
-    return found;
+static bool game_save_in(const char *dir) {  // (Application/pikmin1.dat, pikmin2.dat)
+    char p[1300];
+    snprintf(p, sizeof p, "%s/Application/%s.dat", dir, title_now()->marker);
+    struct stat st;
+    return stat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 
 static int newest_first(const void *a, const void *b) {
@@ -412,6 +409,8 @@ bool saves_import(const FoundSave *s, char *backup, size_t backup_cap, char *msg
     backup[0] = msg[0] = 0;
     const char *root = save_root();
     char dst[1100];
+    for (char *c = strcpy(dst, root); *c; c++)  // (user/<game>/save: each folder of it)
+        if (*c == '/') *c = 0, mkdir(dst, 0755), *c = '/';
     mkdir(root, 0755);
     snprintf(dst, sizeof dst, "%s/save_0", root);
     Stats st = {0};

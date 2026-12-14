@@ -1,3 +1,4 @@
+#include "title.h"
 #include "settings.h"
 
 #include <stdarg.h>
@@ -377,6 +378,7 @@ void settings_load(void) {
             for (int i = 1; i < N_LANGUAGES; i++)
                 if (!strcmp(val, g_language_codes[i])) g_settings.language = i;
         }
+        else if (!strcmp(key, "last_game")) g_settings.last_title = title_find(val) > 0 ? title_find(val) : 0;
         else if (!strcmp(key, "menu_tip_seen")) g_settings.menu_tip_seen = atoi(val) != 0, tip_key = true;
         else if (!strcmp(key, "check_updates")) g_settings.check_updates = atoi(val) != 0;
         else if (!strcmp(key, "setup_all_cores")) g_settings.setup_all_cores = atoi(val) != 0;
@@ -530,6 +532,7 @@ static void write_settings(void *o) {
         put(o, "suit_colors = %s\nsuit_helmet = %s\nsuit_armor = %s\nsuit_body = %s\n", g_suit_style_names[st], names[0],
             names[1], names[2]);
     }
+    put(o, "last_game = %s\n", k_titles[g_settings.last_title >= 0 && g_settings.last_title < TITLE_COUNT ? g_settings.last_title : 0].key);
     put(o, "menu_tip_seen = %d\n", g_settings.menu_tip_seen);
     put(o, "check_updates = %d\n", g_settings.check_updates);
     put(o, "setup_all_cores = %d\n", g_settings.setup_all_cores);

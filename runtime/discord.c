@@ -285,6 +285,8 @@ static const char *app_id(void) {
     return e && *e ? e : DISCORD_APP_ID;
 }
 
+bool discord_available(void) { return *app_id() != 0; }
+
 static void *discord_thread(void *arg) {
     (void)arg;
     const char *id = app_id();

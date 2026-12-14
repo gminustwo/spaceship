@@ -83,7 +83,7 @@ body:
     attributes:
       label: Before you send it
       options:
-        - label: "I set Pluck up from my own copy of Paper Mario: The Origami King with its version 1.0.1 update"
+        - label: "I set Pluck up from my own copy of the game with its version 1.1.0 update"
           required: true
         - label: The log I attached is from the play session where the problem happened, not from a later start of Pluck (I checked its date and time)
           required: true

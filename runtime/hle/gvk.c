@@ -46,8 +46,73 @@ static bool gvk_log(void) { return ENV("LARECOMP_GVK_LOG") != NULL; }
 typedef uint64_t (*Fn8)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
 #define CALL8(n) (c->x[0] = ((Fn8)(uintptr_t)n)(c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->x[6], c->x[7]))
 #define PASS(n) HLE_FUNC(#n, gvk_##n) { CALL8(n); }
-// ... with the allocation callbacks (argument a) left out
-#define PASS_ALLOC(n, a) HLE_FUNC(#n, gvk_##n) { c->x[a] = 0; CALL8(n); }
+
+// ------------------------------------------------------------------ what the game has made
+// Every object it creates is noted until it destroys it, so quitting to the start screen can free what it never does (a
+// console game just ends): about 1.6 GB of graphics memory a time. Freed in this order, with the GPU idle.
+typedef enum { O_CMDPOOL, O_FRAMEBUFFER, O_PIPELINE, O_PIPECACHE, O_PIPELAYOUT, O_RENDERPASS, O_DESCPOOL, O_DESCLAYOUT, O_SHADER,
+               O_SAMPLER, O_VIEW, O_IMAGE, O_BUFFER, O_QUERYPOOL, O_FENCE, O_SEMAPHORE, O_MEMORY, O_COUNT } ObjType;
+typedef struct Obj { struct Obj *next; uint64_t h; ObjType type; } Obj;
+#define OBJ_BUCKETS 16384
+static Obj *g_objs[OBJ_BUCKETS];
+static pthread_mutex_t g_obj_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t obj_slot(uint64_t h) { return (uint32_t)((h * 0x9E3779B97F4A7C15ull) >> 50); }
+
+static void obj_made(ObjType type, uint64_t h) {
+    if (!h) return;
+    Obj *o = malloc(sizeof *o);
+    uint32_t s = obj_slot(h);
+    o->h = h, o->type = type;
+    pthread_mutex_lock(&g_obj_lock);
+    o->next = g_objs[s], g_objs[s] = o;
+    pthread_mutex_unlock(&g_obj_lock);
+}
+static void obj_gone(ObjType type, uint64_t h) {
+    if (!h) return;
+    pthread_mutex_lock(&g_obj_lock);
+    for (Obj **p = &g_objs[obj_slot(h)]; *p; p = &(*p)->next)
+        if ((*p)->h == h && (*p)->type == type) {
+            Obj *o = *p;
+            *p = o->next;
+            free(o);
+            break;
+        }
+    pthread_mutex_unlock(&g_obj_lock);
+}
+static void obj_destroy(ObjType type, uint64_t h) {
+    switch (type) {
+#define D(t, fn, T) case t: fn(g_vk.dev, (T)h, NULL); break
+    D(O_CMDPOOL, vkDestroyCommandPool, VkCommandPool); D(O_FRAMEBUFFER, vkDestroyFramebuffer, VkFramebuffer);
+    D(O_PIPELINE, vkDestroyPipeline, VkPipeline); D(O_PIPECACHE, vkDestroyPipelineCache, VkPipelineCache);
+    D(O_PIPELAYOUT, vkDestroyPipelineLayout, VkPipelineLayout); D(O_RENDERPASS, vkDestroyRenderPass, VkRenderPass);
+    D(O_DESCPOOL, vkDestroyDescriptorPool, VkDescriptorPool); D(O_DESCLAYOUT, vkDestroyDescriptorSetLayout, VkDescriptorSetLayout);
+    D(O_SHADER, vkDestroyShaderModule, VkShaderModule); D(O_SAMPLER, vkDestroySampler, VkSampler);
+    D(O_VIEW, vkDestroyImageView, VkImageView); D(O_IMAGE, vkDestroyImage, VkImage); D(O_BUFFER, vkDestroyBuffer, VkBuffer);
+    D(O_QUERYPOOL, vkDestroyQueryPool, VkQueryPool); D(O_FENCE, vkDestroyFence, VkFence);
+    D(O_SEMAPHORE, vkDestroySemaphore, VkSemaphore); D(O_MEMORY, vkFreeMemory, VkDeviceMemory);
+#undef D
+    case O_COUNT: break;
+    }
+}
+static void objs_free(void) {
+    int n = 0;
+    for (int type = 0; type < O_COUNT; type++)
+        for (int i = 0; i < OBJ_BUCKETS; i++)
+            for (Obj **p = &g_objs[i]; *p;) {
+                Obj *o = *p;
+                if (o->type != (ObjType)type) { p = &o->next; continue; }
+                *p = o->next;
+                obj_destroy(o->type, o->h), n++;
+                free(o);
+            }
+    if (n) LOG("[gvk] the game's Vulkan objects freed (%d)\n", n);
+}
+
+// Calls that make one object (arguments: device, create info, allocation callbacks, the object) and destroy one (device,
+// the object, allocation callbacks)
+#define MAKES(n, t) HLE_FUNC(#n, gvk_##n) { \
+    uint64_t *out = ARG(uint64_t *, 3); c->x[2] = 0; CALL8(n); if ((VkResult)c->x[0] == VK_SUCCESS) obj_made(t, *out); }
+#define DESTROYS(n, t) HLE_FUNC(#n, gvk_##n) { obj_gone(t, c->x[1]); c->x[2] = 0; CALL8(n); }
 
 // ------------------------------------------------------------------ instance, device, queue
 HLE_FUNC("vkCreateInstance", gvk_create_instance) {
@@ -139,11 +204,12 @@ HLE_FUNC("vkAllocateMemory", gvk_allocate_memory) {
     uint64_t size = ai->allocationSize;
     uint32_t type = ai->memoryTypeIndex;
     VkResult r = vkAllocateMemory(g_vk.dev, ai, NULL, ARG(VkDeviceMemory *, 3));
+    if (!r) obj_made(O_MEMORY, *ARG(uint64_t *, 3));
     GLOG("memory: %llu KB of type %u%s\n", (unsigned long long)(size >> 10), type, r ? " FAILED" : "");
     if (r) LOG("[gvk] vkAllocateMemory: %llu KB of type %u: %d\n", (unsigned long long)(size >> 10), type, r);
     RET(r);
 }
-PASS_ALLOC(vkFreeMemory, 2)
+DESTROYS(vkFreeMemory, O_MEMORY)
 PASS(vkMapMemory)
 PASS(vkUnmapMemory)
 
@@ -182,16 +248,18 @@ HLE_FUNC("vkGetImageMemoryRequirements2", gvk_image_memory_requirements2) {
 HLE_FUNC("vkCreateBuffer", gvk_create_buffer) {
     const VkBufferCreateInfo *ci = ARG(const VkBufferCreateInfo *, 1);
     VkResult r = vkCreateBuffer(g_vk.dev, ci, NULL, ARG(VkBuffer *, 3));
+    if (!r) obj_made(O_BUFFER, *ARG(uint64_t *, 3));
     GLOG("buffer: %llu bytes, usage %#x%s\n", (unsigned long long)ci->size, ci->usage, r ? " FAILED" : "");
     RET(r);
 }
-PASS_ALLOC(vkDestroyBuffer, 2)
+DESTROYS(vkDestroyBuffer, O_BUFFER)
 
 HLE_FUNC("vkCreateImage", gvk_create_image) {
     VkImageCreateInfo own = *ARG(const VkImageCreateInfo *, 1);
     const VkImageCreateInfo *ci = &own;
     own.format = format_of(own.format);
     VkResult r = vkCreateImage(g_vk.dev, ci, NULL, ARG(VkImage *, 3));
+    if (!r) obj_made(O_IMAGE, *ARG(uint64_t *, 3));
     GLOG("image: %ux%ux%u, %u levels, %u layers, format %d, %s, usage %#x, flags %#x, layout %d%s\n", ci->extent.width,
          ci->extent.height, ci->extent.depth, ci->mipLevels, ci->arrayLayers, ci->format,
          ci->tiling == VK_IMAGE_TILING_LINEAR ? "linear" : "optimal", ci->usage, ci->flags, ci->initialLayout, r ? " FAILED" : "");
@@ -199,15 +267,17 @@ HLE_FUNC("vkCreateImage", gvk_create_image) {
                ci->format, ci->tiling, ci->usage);
     RET(r);
 }
-PASS_ALLOC(vkDestroyImage, 2)
+DESTROYS(vkDestroyImage, O_IMAGE)
 HLE_FUNC("vkCreateImageView", gvk_create_image_view) {
     VkImageViewCreateInfo ci = *ARG(const VkImageViewCreateInfo *, 1);
     ci.format = format_of(ci.format);
-    RET(vkCreateImageView(g_vk.dev, &ci, NULL, ARG(VkImageView *, 3)));
+    VkResult r = vkCreateImageView(g_vk.dev, &ci, NULL, ARG(VkImageView *, 3));
+    if (!r) obj_made(O_VIEW, *ARG(uint64_t *, 3));
+    RET(r);
 }
-PASS_ALLOC(vkDestroyImageView, 2)
-PASS_ALLOC(vkCreateSampler, 2)
-PASS_ALLOC(vkDestroySampler, 2)
+DESTROYS(vkDestroyImageView, O_VIEW)
+MAKES(vkCreateSampler, O_SAMPLER)
+DESTROYS(vkDestroySampler, O_SAMPLER)
 
 // ------------------------------------------------------------------ shaders, pipelines, descriptors
 HLE_FUNC("vkCreateShaderModule", gvk_create_shader_module) {
@@ -220,9 +290,11 @@ HLE_FUNC("vkCreateShaderModule", gvk_create_shader_module) {
         FILE *f = fopen(path, "wb");
         if (f) fwrite(ci->pCode, 1, ci->codeSize, f), fclose(f);
     }
-    RET(vkCreateShaderModule(g_vk.dev, ci, NULL, ARG(VkShaderModule *, 3)));
+    VkResult r = vkCreateShaderModule(g_vk.dev, ci, NULL, ARG(VkShaderModule *, 3));
+    if (!r) obj_made(O_SHADER, *ARG(uint64_t *, 3));
+    RET(r);
 }
-PASS_ALLOC(vkDestroyShaderModule, 2)
+DESTROYS(vkDestroyShaderModule, O_SHADER)
 
 // The game starts its pipeline cache from a file of its own (romfs data/database/vulkan/<uuid>.cache) made on a
 // Switch: the driver's blob, for its GPU and driver only. One for another GPU is left out (a driver must refuse it
@@ -236,9 +308,11 @@ HLE_FUNC("vkCreatePipelineCache", gvk_create_pipeline_cache) {
         GLOG("pipeline cache: the game's %zu KB are another GPU's, left out\n", ci.initialDataSize >> 10);
         ci.initialDataSize = 0, ci.pInitialData = NULL;
     }
-    RET(vkCreatePipelineCache(g_vk.dev, &ci, NULL, ARG(VkPipelineCache *, 3)));
+    VkResult r = vkCreatePipelineCache(g_vk.dev, &ci, NULL, ARG(VkPipelineCache *, 3));
+    if (!r) obj_made(O_PIPECACHE, *ARG(uint64_t *, 3));
+    RET(r);
 }
-PASS_ALLOC(vkDestroyPipelineCache, 2)
+DESTROYS(vkDestroyPipelineCache, O_PIPECACHE)
 PASS(vkGetPipelineCacheData)
 PASS(vkMergePipelineCaches)
 
@@ -250,17 +324,18 @@ HLE_FUNC("vkCreateGraphicsPipelines", gvk_create_graphics_pipelines) {
                                            NULL, ARG(VkPipeline *, 5));
     double ms = (double)(plat_now_ns() - t0) / 1e6;
     uint32_t at = g_pipelines += n;
+    for (uint32_t i = 0; i < n; i++) obj_made(O_PIPELINE, ARG(uint64_t *, 5)[i]);  // (NULL: one that failed)
     if (r) LOG("[gvk] vkCreateGraphicsPipelines: %d\n", r);
     if (at - n < 1 || at / 500 != (at - n) / 500) LOG("[gvk] %u pipelines built (the last in %.1f ms)\n", at, ms);
     RET(r);
 }
-PASS_ALLOC(vkDestroyPipeline, 2)
-PASS_ALLOC(vkCreatePipelineLayout, 2)
-PASS_ALLOC(vkDestroyPipelineLayout, 2)
-PASS_ALLOC(vkCreateDescriptorSetLayout, 2)
-PASS_ALLOC(vkDestroyDescriptorSetLayout, 2)
-PASS_ALLOC(vkCreateDescriptorPool, 2)
-PASS_ALLOC(vkDestroyDescriptorPool, 2)
+DESTROYS(vkDestroyPipeline, O_PIPELINE)
+MAKES(vkCreatePipelineLayout, O_PIPELAYOUT)
+DESTROYS(vkDestroyPipelineLayout, O_PIPELAYOUT)
+MAKES(vkCreateDescriptorSetLayout, O_DESCLAYOUT)
+DESTROYS(vkDestroyDescriptorSetLayout, O_DESCLAYOUT)
+MAKES(vkCreateDescriptorPool, O_DESCPOOL)
+DESTROYS(vkDestroyDescriptorPool, O_DESCPOOL)
 PASS(vkAllocateDescriptorSets)
 PASS(vkFreeDescriptorSets)
 HLE_FUNC("vkUpdateDescriptorSets", gvk_update_descriptor_sets) {
@@ -341,6 +416,7 @@ HLE_FUNC("vkCreateRenderPass", gvk_create_render_pass) {
         if (g_npasses == 256) FATAL("the game made over 256 render passes\n");
         g_passes[g_npasses].pass = pass, g_passes[g_npasses++].resume = resume;
         pthread_mutex_unlock(&g_pass_lock);
+        obj_made(O_RENDERPASS, (uint64_t)pass), obj_made(O_RENDERPASS, (uint64_t)resume);
     }
     *ARG(VkRenderPass *, 3) = pass;
     RET(r);
@@ -351,35 +427,40 @@ HLE_FUNC("vkDestroyRenderPass", gvk_destroy_render_pass) {
     for (int i = 0; i < g_npasses; i++)
         if (g_passes[i].pass == p) { twin = g_passes[i].resume, g_passes[i] = g_passes[--g_npasses]; break; }
     pthread_mutex_unlock(&g_pass_lock);
+    obj_gone(O_RENDERPASS, (uint64_t)p), obj_gone(O_RENDERPASS, (uint64_t)twin);
     vkDestroyRenderPass(g_vk.dev, p, NULL);
     vkDestroyRenderPass(g_vk.dev, twin, NULL);
 }
 HLE_FUNC("vkCreateFramebuffer", gvk_create_framebuffer) {
     const VkFramebufferCreateInfo *ci = ARG(const VkFramebufferCreateInfo *, 1);
     GLOG("framebuffer: %ux%u, %u attachments\n", ci->width, ci->height, ci->attachmentCount);
-    RET(vkCreateFramebuffer(g_vk.dev, ci, NULL, ARG(VkFramebuffer *, 3)));
+    VkResult r = vkCreateFramebuffer(g_vk.dev, ci, NULL, ARG(VkFramebuffer *, 3));
+    if (!r) obj_made(O_FRAMEBUFFER, *ARG(uint64_t *, 3));
+    RET(r);
 }
-PASS_ALLOC(vkDestroyFramebuffer, 2)
+DESTROYS(vkDestroyFramebuffer, O_FRAMEBUFFER)
 
 // ------------------------------------------------------------------ synchronization, queries
-PASS_ALLOC(vkCreateFence, 2)
-PASS_ALLOC(vkDestroyFence, 2)
+MAKES(vkCreateFence, O_FENCE)
+DESTROYS(vkDestroyFence, O_FENCE)
 PASS(vkResetFences)
 PASS(vkGetFenceStatus)
 PASS(vkWaitForFences)
-PASS_ALLOC(vkCreateSemaphore, 2)
-PASS_ALLOC(vkDestroySemaphore, 2)
-PASS_ALLOC(vkCreateQueryPool, 2)
-PASS_ALLOC(vkDestroyQueryPool, 2)
+MAKES(vkCreateSemaphore, O_SEMAPHORE)
+DESTROYS(vkDestroySemaphore, O_SEMAPHORE)
+MAKES(vkCreateQueryPool, O_QUERYPOOL)
+DESTROYS(vkDestroyQueryPool, O_QUERYPOOL)
 PASS(vkGetQueryPoolResults)
 
 // ------------------------------------------------------------------ command buffers
 HLE_FUNC("vkCreateCommandPool", gvk_create_command_pool) {
     VkCommandPoolCreateInfo ci = *ARG(const VkCommandPoolCreateInfo *, 1);
     ci.queueFamilyIndex = g_vk.qfam;
-    RET(vkCreateCommandPool(g_vk.dev, &ci, NULL, ARG(VkCommandPool *, 3)));
+    VkResult r = vkCreateCommandPool(g_vk.dev, &ci, NULL, ARG(VkCommandPool *, 3));
+    if (!r) obj_made(O_CMDPOOL, *ARG(uint64_t *, 3));
+    RET(r);
 }
-PASS_ALLOC(vkDestroyCommandPool, 2)
+DESTROYS(vkDestroyCommandPool, O_CMDPOOL)
 PASS(vkAllocateCommandBuffers)
 PASS(vkFreeCommandBuffers)
 PASS(vkEndCommandBuffer)
@@ -399,7 +480,7 @@ static _Atomic uint32_t g_suspends, g_suspended_queries;
 
 static CbState *cb_state(VkCommandBuffer cb) {
     static __thread CbState *last;
-    if (last && last->cb == cb) return last;
+    if (last && last->cb == cb) return last;  // (the table is emptied on a reboot: then cb differs)
     for (uint32_t i = 0, h = (uint32_t)(((uintptr_t)cb >> 4) * 2654435761u) >> 22; i < CBS; i++, h = (h + 1) & (CBS - 1)) {
         VkCommandBuffer at = g_cbs[h].cb;
         if (!at && !atomic_compare_exchange_strong(&g_cbs[h].cb, &at, cb) && at != cb) continue;
@@ -672,8 +753,16 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
     RET(VK_SUCCESS);
 }
 
-// Reboot (Quit to Start Screen, another game): the game's objects are gone with it; its swapchain is ours to free
+// Reboot (Quit to Start Screen, another game): the game's threads are gone, its objects are ours to free
 RT_ON_RESET(gvk_reset) {
     swapchain_free(g_sc);
+    vk_queue_lock();
+    vkDeviceWaitIdle(g_vk.dev);
+    vk_queue_unlock();
+    objs_free();
+    pthread_mutex_lock(&g_pass_lock);
+    g_npasses = 0;
+    pthread_mutex_unlock(&g_pass_lock);
+    for (int i = 0; i < CBS; i++) g_cbs[i].cb = NULL, g_cbs[i].in_pass = g_cbs[i].suspended = g_cbs[i].in_query = false;
     g_pipelines = 0;
 }
