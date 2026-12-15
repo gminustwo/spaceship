@@ -454,14 +454,22 @@ HLE_FUNC("vkCreateGraphicsPipelines", gvk_create_graphics_pipelines) {
         GLOG("pipeline inputs%s\n", t);
     }
     uint64_t t0 = plat_now_ns();
-    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, (VkPipelineCache)c->x[1], n, ARG(const VkGraphicsPipelineCreateInfo *, 3),
+    // Built through the runtime's own pipeline cache (cache/vk_pipelines.bin, kept between starts and saved as it grows:
+    // runtime/nvn/vulkan/device.c) rather than the game's, which starts empty here (its file is a Switch's). A start
+    // after an update otherwise found the driver's cache cold for the new program and built every pipeline anew - up to
+    // 160 ms each, ~700 of them at boot and the first area: the sound dropped out for a quarter second at those loads.
+    VkPipelineCache cache = g_vk.pcache ? g_vk.pcache : (VkPipelineCache)c->x[1];
+    VkResult r = vkCreateGraphicsPipelines(g_vk.dev, cache, n, ARG(const VkGraphicsPipelineCreateInfo *, 3),
                                            NULL, ARG(VkPipeline *, 5));
     double ms = (double)(plat_now_ns() - t0) / 1e6;
     uint32_t at = g_pipelines += n;
     if (r >= 0) wide_pipelines(n, ARG(const VkGraphicsPipelineCreateInfo *, 3), ARG(VkPipeline *, 5));
     for (uint32_t i = 0; i < n; i++) obj_made(O_PIPELINE, ARG(uint64_t *, 5)[i]);  // (NULL: one that failed)
     if (r) LOG("[gvk] vkCreateGraphicsPipelines: %d\n", r);
-    if (at - n < 1 || at / 500 != (at - n) / 500) LOG("[gvk] %u pipelines built (the last in %.1f ms)\n", at, ms);
+    static _Atomic uint64_t total_us;  // (their build time all together, for the log)
+    uint64_t tot = total_us += (uint64_t)(ms * 1000);
+    if (at - n < 1 || at / 500 != (at - n) / 500)
+        LOG("[gvk] %u pipelines built (the last in %.1f ms; %.0f ms all together)\n", at, ms, (double)tot / 1000);
     RET(r);
 }
 HLE_FUNC("vkDestroyPipeline", gvk_vkDestroyPipeline) { fr_object_gone(); obj_gone(O_PIPELINE, c->x[1]); c->x[2] = 0; CALL8(vkDestroyPipeline); }
