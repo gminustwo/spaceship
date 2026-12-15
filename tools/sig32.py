@@ -132,6 +132,9 @@ OTHER = {
     '_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj': 'pp', '_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj': 'pp',
     '_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj': 'pp', '_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj': 'pp',
     '_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj': 'pp', '_ZN2nn3hid15GetNpadStyleSetERKj': 'p',
+    '_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj': 'pip', '_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj': 'pip',
+    '_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj': 'pip', '_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj': 'pip',
+    '_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj': 'pip',
     '_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE': 'ppi',
     '_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE': 'p',
     '_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE': 'pipi',
@@ -142,7 +145,30 @@ OTHER = {
     '_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19SixAxisSensorHandleE': 'pp',
     '_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE': 'pip',
     '_ZN2nn3hid21IsSixAxisSensorAtRestERKNS0_19SixAxisSensorHandleE': 'p',
+    # movie:: (runtime/hle/movie.c): the functions the game calls, and its objects' vtable slots
+    '_ZN5movie12SetAllocatorEPFPvjjS0_EPFvS0_S0_EPFS0_S0_jS0_ES0_': 'pppp', '_ZN5movie17GetThreadPriorityEv': '',
+    '_ZN5movie6BufferC1Ev': 'p', '_ZN5movie6BufferD1Ev': 'p', '_ZN5movie6Buffer18SetDataAndCapacityEPvj': 'ppi',
+    '_ZN5movie6Buffer8SetRangeEii': 'pii',
+    '_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi': 'piiii',
+    '_ZN5movie9ExtractorC1ENS_13ContainerTypeENS_9CacheSizeE': 'pii',
+    '_ZN5movie9MediaData5ClearEv': 'p', '_ZN5movie9MediaDataC1Ev': 'p', '_ZN5movie9MediaDataD1Ev': 'p',
+    '_ZNK5movie6Buffer4SizeEv': 'p', '_ZNK5movie6Buffer6OffsetEv': 'p', '_ZNK5movie9MediaData10FindStringEPKcPS2_': 'ppp',
+    '_ZNK5movie9MediaData8FindRectEPKcPiS3_S3_S3_': 'pppppp', '_ZNK5movie9MediaData9FindInt32EPKcPi': 'ppp',
 }
+# Extractor: D2, D0, SetDataSource(path), SetDataSource(data, size), GetTrackCount(int*), GetTrackConfiguration(int,
+# MediaData*), SelectTrack(int), UnselectTrack(int), SeekTo(long long), GetTrackIndexForAvailableData(unsigned*), Read(Buffer*),
+# Advance, GetSampleTime(long long*), GetSampleMetaData(MediaData*), GetBufferedRange(long long*, long long*),
+# SetDataSource(ClientStreamReader*, path)
+for i, sg in enumerate(['p', 'p', 'pp', 'ppi', 'pp', 'pip', 'pi', 'pi', 'pl', 'pp', 'pp', 'p', 'pp', 'pp', 'ppp', 'ppp']):
+    OTHER[f'<Extractor slot {i}>'] = sg
+# Decoder: D2, D0, Configure(MediaData*), RegisterClientEvents(DecoderEvents*), GetOutputFormat(MediaData*), Start, Stop,
+# Reset, Flush, AcquireInputBufferIndex(int*, int*), GetInputBuffer(int, Buffer*), SendInputBufferForDecode(int, int, int,
+# long long, unsigned), AcquireOutputBufferIndex(int*, long long*, unsigned*, int*), GetOutputBuffer(int, Buffer*),
+# GetOutputBufferSize(int*, int*), ReleaseOutputBufferIndex(int), GetLastError, GetOutputBuffer(int, Buffer*, MediaData*),
+# GetOutputBufferFormat(int, MediaData*)
+for i, sg in enumerate(['p', 'p', 'pp', 'pp', 'pp', 'p', 'p', 'p', 'p', 'ppp', 'pip', 'piiili', 'ppppp', 'pip', 'ppp', 'pi',
+                        'p', 'pipp', 'pip']):
+    OTHER[f'<Decoder slot {i}>'] = sg
 
 
 def nvn_default(n):

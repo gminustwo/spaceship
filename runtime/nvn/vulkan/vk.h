@@ -203,6 +203,7 @@ typedef struct TexBackend {
     VmaAllocation mem;
     VkFormat format;
     VkImageViewType base_type;
+    bool slices;  // (3D, color) made 2D-array compatible: each depth slice can be a render target (vk_view)
     uint32_t width, height, depth, layers, levels, samples;
     VkImageAspectFlags aspect;
     bool gpu_owned, uploaded, dynamic;

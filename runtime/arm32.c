@@ -78,9 +78,9 @@ static const struct { const char *name, *sig; } k_sigs[] = {
 };
 const char *hle_sig32(const char *name) {
     if (!name) return NULL;
-    if (name[0] == '<') return "";  // (the runtime's own: runtime/main.c, no arguments)
     for (size_t i = 0; i < sizeof k_sigs / sizeof *k_sigs; i++)
         if (!strcmp(k_sigs[i].name, name)) return k_sigs[i].sig;
+    if (name[0] == '<') return "";  // (the runtime's own: runtime/main.c, no arguments)
     return NULL;
 }
 
@@ -153,8 +153,13 @@ void rt_call32_slow(Cpu *c, uint32_t t) {
         const char *sig, *name;
         HostFn fn = hle_slot((int)((pc - HLE_BASE) / 16), &sig, &name);
         static long trace = -2;  // (debug) LARECOMP_HLE_TRACE=<n>: the first n calls, their registers and results
-        if (trace == -2) trace = getenv("LARECOMP_HLE_TRACE") ? atol(getenv("LARECOMP_HLE_TRACE")) : 0;
-        if (trace > 0 && fn && sig) {
+        static long trace_from = -1;  // (and LARECOMP_HLE_TRACE_FROM=<frame>: from that presented frame on)
+        if (trace == -2) {
+            trace = getenv("LARECOMP_HLE_TRACE") ? atol(getenv("LARECOMP_HLE_TRACE")) : 0;
+            trace_from = getenv("LARECOMP_HLE_TRACE_FROM") ? atol(getenv("LARECOMP_HLE_TRACE_FROM")) : 0;
+        }
+        extern uint64_t renderer_present_count(void);
+        if (trace > 0 && fn && sig && (!trace_from || renderer_present_count() >= (uint64_t)trace_from)) {
             trace--;
             uint32_t in[4] = {c->r[0], c->r[1], c->r[2], c->r[3]}, lr = c->r[14];
             g_hle32_name = name;

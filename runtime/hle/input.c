@@ -1054,8 +1054,7 @@ static void fill_state(Cpu *c) {
     {   // Fast-forward on (runtime/hle/game.c game_ff_frame): A held is pressed every other game frame, so the game's
         // text goes by - each line typed out, then the next - without pressing A for every one
         extern _Atomic int g_game_turbo;
-        uint32_t frame = *(volatile uint32_t *)(uintptr_t)(MAIN_BASE + 0x184a000);  // (the game's frame number)
-        if (g_game_turbo && !menu && (b >> BTN_A & 1) && (frame & 1)) b &= ~(1ull << BTN_A);
+        if (g_game_turbo && !menu && (b >> BTN_A & 1) && (sampling & 1)) b &= ~(1ull << BTN_A);
     }
     bool legacy = legacy_swap && game_in_play();  // (Legacy sticks: in play only - menus get the sticks as they are)
     // (Swap map sticks, issue #91: on the map screen the controller's sticks trade places - the left one pans the map,
@@ -1109,6 +1108,21 @@ HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj", hid_state_dual)
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj", hid_state_left) { fill_state(c); }
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj", hid_state_handheld) { fill_state(c); }
 HLE_FUNC("_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj", hid_state_right) { fill_state(c); }
+
+// GetNpadStates(states, count, id): the newest states first, how many there are back - the one now (Pikmin 3 Deluxe)
+static void fill_states(Cpu *c) {
+    uint64_t out = c->x[0], id = c->x[2];
+    int count = (int)(int32_t)c->x[1];
+    if (count <= 0) { c->x[0] = 0; return; }
+    c->x[0] = out, c->x[1] = id;
+    fill_state(c);
+    c->x[0] = 1;
+}
+HLE_FUNC("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadFullKeyStateEiRKj", hid_states_fullkey) { fill_states(c); }
+HLE_FUNC("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyDualStateEiRKj", hid_states_dual) { fill_states(c); }
+HLE_FUNC("_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj", hid_states_left) { fill_states(c); }
+HLE_FUNC("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj", hid_states_handheld) { fill_states(c); }
+HLE_FUNC("_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj", hid_states_right) { fill_states(c); }
 
 // FullKey for player 1 only (we report docked mode, where Handheld is unavailable)
 HLE_FUNC("_ZN2nn3hid15GetNpadStyleSetERKj", hid_style_set) {

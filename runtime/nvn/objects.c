@@ -576,6 +576,15 @@ static NvnTexture *texture_shared(uint64_t b) {
 RT_ON_RESET(tshare_reset) { free(g_tshare); g_tshare = NULL; g_tshare_cap = g_tshare_n = 0; }
 
 NVN(nvnTextureInitialize) {
+    static int share = -1;  // (test) LARECOMP_TEX32_SHARE=0: a texture of its own each time, never freed
+    if (share < 0) share = !getenv("LARECOMP_TEX32_SHARE") || atoi(getenv("LARECOMP_TEX32_SHARE")) != 0;
+    if (g_guest.a32 && !share) {
+        NvnTexture *t = texture_from_builder(A(1));
+        nvn_live_add(t);
+        SET_HOST(A(0), t);
+        RET(1);
+        return;
+    }
     if (g_guest.a32) {
         SET_HOST(A(0), texture_shared(A(1)));
         RET(1);
