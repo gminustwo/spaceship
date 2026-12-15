@@ -1079,6 +1079,7 @@ void backend_present(NvnTexture *t) {
     backend_game_frame(t);
 }
 
+// (apart from the rest for runtime/hle/gvk_frames.c, which shows more pictures than the game's, from a thread of its own)
 void backend_present_window(NvnTexture *t) {
     g_last_presented = t;
     TexBackend *b = vk_tex(t, true);

@@ -17,11 +17,12 @@ endif
 # Linux: ARCH (x86_64 / aarch64, default this machine's) picks the target, separately from PLATFORM. The generated code
 # differs per arch (AArch64 hosts run the guest's FP/SIMD as inline asm, others use the portable C of simd.h), so a
 # cross build has its own generated-<arch>/ and build/<arch>/; SYSROOT is the target's root filesystem (headers, libs).
-# The game (runtime/title.c): Pikmin 3 Deluxe, 32-bit code (tools/gen32.py) and its SDK (8.2.0). Its files are in
-# extracted/$(GAME)/{exefs,romfs}.
-GAMES    := liftoff3
-GAME     ?= liftoff3
-SDKGEN   := sdk8a32
+# The games (runtime/title.c lists them too). GAME: the one `make`, `make gen` and the game library are for; its files
+# are in extracted/<game>/{exefs,romfs}. Pikmin 1 and 2 were built with the same SDK module: generated once for both.
+GAMES    := liftoff1 liftoff2 liftoff3
+GAME     ?= liftoff1
+# Pikmin 3 is 32-bit code (tools/gen32.py), its own SDK (8.2.0)
+SDKGEN   := $(if $(filter liftoff3,$(GAME)),sdk8a32,sdk14)
 GEN      ?= generated
 ifeq ($(PLATFORM),linux)
 HOSTARCH := $(patsubst arm64,aarch64,$(shell uname -m))
@@ -31,19 +32,25 @@ CROSS    := --target=$(ARCH)-linux-gnu $(if $(SYSROOT),--sysroot=$(SYSROOT))
 GEN      := generated-$(ARCH)
 B        ?= build/$(ARCH)
 endif
+GENSIMD  := --simd $(if $(filter aarch64,$(ARCH)),asm,c)
 endif
 # Android (arm64-v8a): `make PLATFORM=android` (MSYS2 shell on Windows, or Linux / macOS), with the SDK, NDK and
 # libraries of tools/android/build_deps.sh under build/android. AArch64 code generation as on Linux aarch64.
 ifeq ($(PLATFORM),android)
 GEN      := generated-android
 B        ?= build/android/build
+GENSIMD  := --simd asm
 GUEST_WINDOW ?= 0x1000000000
 endif
 # The guest's address window (runtime/rt.h GUEST_WINDOW, which says why Android's differs): the game code is generated
 # for it. GUEST_WINDOW=<address> builds another one (with its own B and GEN), a test of that on a computer.
 GUEST_WINDOW ?= 0x7000000000
+SDK_BASE := $(shell printf '0x%x' $$(( $(GUEST_WINDOW) + 0x20000000 )))
+GENPY    := gen.py
 ifneq ($(GUEST_WINDOW),0x7000000000)
 WINDOWFLAG := -DGUEST_WINDOW=$(GUEST_WINDOW)ull
+# (gen.py's patches are keyed by their addresses in the computers' window: it moves them)
+GENPY    := gen_window.py
 endif
 
 # B: build dir. MACOS_MIN: oldest macOS to run on (default: this one). DEPS: prefix with SDL3 / FFmpeg / the Vulkan
@@ -185,10 +192,12 @@ endif
 # GAMELIB_ID: what the game code library is built from (the generator, the headers it is compiled against, the
 # flags). A library with another id is rebuilt by the start screen, never loaded. Their text is hashed: any edit to
 # these files, a comment too, has every player recompile the game (minutes; longer on a Steam Deck) after updating.
-GAMELIB_SRCS := tools/gen32.py tools/lifter32.py tools/gamelib_entry.c \
-                runtime/cpu.h runtime/cpu32.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
+GAMELIB_SRCS := tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py \
+                tools/simd_c.py tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
+                runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gen32.py tools/lifter32.py runtime/cpu32.h
 ifneq ($(WINDOWFLAG),)
 # (another guest window: libraries for different windows get different ids)
+GAMELIB_SRCS += tools/gen_window.py
 GENFLAGS += $(WINDOWFLAG)
 endif
 GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
@@ -209,7 +218,7 @@ FORCE:
 
 all: $(EXE) $(if $(GEN_SRC),$(GAMELIB))
 
-# (a chunk marked on its first line - "// gamebuild: light" - without the optimizer's IR passes, as the setup
+# (a chunk marked on its first line - tools/patches.py LIGHT_BUILD - without the optimizer's IR passes, as the setup
 # builds it: runtime/gamebuild.c)
 $(B)/obj/%.o: $(GEN)/%.c runtime/cpu.h runtime/cpu32.h
 	@mkdir -p $(dir $@)
@@ -292,11 +301,18 @@ $(B)/imgui/imgui_impl_%.o: $(IMGUI)/backends/imgui_impl_%.cpp
 # Python: tools/venv (macOS, Linux: bin/python, Windows: Scripts/python.exe)
 PY := $(firstword $(wildcard tools/venv/bin/python) $(wildcard tools/venv/Scripts/python.exe))
 
+ifeq ($(GAME),liftoff3)
 # (32-bit: guest addresses are offsets into the window - main at 2 MB, the SDK at 34 MB: runtime/arm32.c layout_choose)
 gen: gen-sdk
 	cd tools && ../$(PY) gen32.py main ../extracted/$(GAME)/exefs/main 0x200000 ../$(GEN)/$(GAME)
 gen-sdk:
 	cd tools && ../$(PY) gen32.py sdk ../extracted/$(GAME)/exefs/sdk 0x2200000 ../$(GEN)/$(SDKGEN)
+else
+gen: gen-sdk
+	cd tools && ../$(PY) $(GENPY) main ../extracted/$(GAME)/exefs/main $(GUEST_WINDOW) ../$(GEN)/$(GAME) $(GENSIMD)
+gen-sdk:
+	cd tools && ../$(PY) $(GENPY) sdk ../extracted/$(GAME)/exefs/sdk $(SDK_BASE) ../$(GEN)/$(SDKGEN) --hle ../runtime/hle/hle_symbols.txt $(GENSIMD)
+endif
 # every game's code and library (`make gen-all`, then `make games`)
 gen-all:
 	$(foreach g,$(GAMES),$(MAKE) gen GAME=$(g) &&) true
@@ -363,8 +379,8 @@ dist:
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
 	cp -R build/helper/liftoffgen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
-	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/cpu32.h \
-	    "$(DIST)/gamelib-src/"
+	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
+	    runtime/cpu32.h "$(DIST)/gamelib-src/"
 	cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$(DIST)/"  # (start screen font, OFL)
 	cp third_party/fonts/Baloo2/OFL.txt "$(DIST)/Baloo2-OFL.txt"
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)

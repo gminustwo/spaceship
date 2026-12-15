@@ -102,10 +102,12 @@ static void args_free(Args *a) {
 
 // ------------------------------------------------------------------ the tools
 typedef struct {
-    char gen[1100], gen_script[1100];  // generator: liftoffgen, or (source checkout) the venv's python + tools/gen32.py
+    char gen[1100], gen_script[1100];  // generator: liftoffgen, or (source checkout) the venv's python + tools/gen.py
+                                       // (a 32-bit game: --a32 first, and gen.py hands over to tools/gen32.py)
     char cc[1100];                     // compiler: zig (as `zig cc`), or LARECOMP_CC / clang
     bool zig;
-    char inc[1100], entry[1100], hle[1100];  // headers the game code includes, tools/gamelib_entry.c, cpu32.h (there too)
+    char inc[1100], entry[1100], hle[1100];  // headers the game code includes, tools/gamelib_entry.c, HLE names (and
+                                             // cpu32.h beside cpu.h, for a 32-bit game's code)
 #ifdef _WIN32
     char implib[1100];  // the .exe's import library (the runtime functions the game code calls)
     char zig_rt[1100];  // the release's zig: its runtime built ahead of time (zig/rt, tools/zig_slim.sh), "" = none
@@ -123,7 +125,7 @@ static bool find_tools(Tools *t) {
     if (e && *e) snprintf(t->gen, sizeof t->gen, "%s", e);
     else if (!rt_resource("liftoffgen" SEP "liftoffgen" PLAT_EXE_SUFFIX, NULL, t->gen, sizeof t->gen) &&
              !(rt_resource(NULL, "tools/" PLAT_VENV_PYTHON, t->gen, sizeof t->gen) &&
-               rt_resource(NULL, "tools/gen32.py", t->gen_script, sizeof t->gen_script)))
+               rt_resource(NULL, "tools/gen.py", t->gen_script, sizeof t->gen_script)))
         return false;
     e = getenv("LARECOMP_CC");
     if (e && *e) snprintf(t->cc, sizeof t->cc, "%s", e);
@@ -134,8 +136,12 @@ static bool find_tools(Tools *t) {
     else return false;
     if (!rt_resource("gamelib-src" SEP "cpu.h", "runtime/cpu.h", t->inc, sizeof t->inc) ||
         !rt_resource("gamelib-src" SEP "gamelib_entry.c", "tools/gamelib_entry.c", t->entry, sizeof t->entry) ||
-        !rt_resource("gamelib-src" SEP "cpu32.h", "runtime/cpu32.h", t->hle, sizeof t->hle))
+        !rt_resource("gamelib-src" SEP "hle_symbols.txt", "runtime/hle/hle_symbols.txt", t->hle, sizeof t->hle))
         return false;
+    {   // (Pikmin 3 Deluxe's code includes cpu32.h: the release has it beside cpu.h)
+        char c32[1100];
+        if (g_guest.a32 && !rt_resource("gamelib-src" SEP "cpu32.h", "runtime/cpu32.h", c32, sizeof c32)) return false;
+    }
     char *s = strrchr(t->inc, '/'), *b = strrchr(t->inc, '\\');
     if (b > s) s = b;
     if (s) *s = 0;
@@ -375,10 +381,12 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         Args a = {0};
         add(&a, t.gen);
         if (t.gen_script[0]) add(&a, t.gen_script);
+        if (g_guest.a32) add(&a, "--a32");
         add(&a, g->name);
         add(&a, nso);
         add(&a, base[i]);
         add(&a, g->out);
+        if (!strcmp(g->name, "sdk") && !g_guest.a32) { add(&a, "--hle"); add(&a, t.hle); }
         g->p = spawn(a.v, g->log);
         args_free(&a);
         if (!g->p) { snprintf(why, why_size, "the game code builder didn't start"); ok = false; }

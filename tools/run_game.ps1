@@ -1,6 +1,6 @@
 # Test run: tools/run_game.ps1 <log> <seconds> [KEY=VALUE ...]
 # Starts build/liftoff.exe from the repo root with those environment variables, waits until it exits or <seconds>
-# pass, then stops it. The game: Pikmin 3 Deluxe (LARECOMP_TITLE=liftoff3), from extracted/liftoff3. stderr goes to <log> (a path, or a name: build/<name>.log).
+# pass, then stops it. The game: LARECOMP_TITLE=liftoff1 (the default) or liftoff2, from extracted/<game>. stderr goes to <log> (a path, or a name: build/<name>.log).
 # Run test sessions from PowerShell: Git Bash with the MSYS2 bin directories first on PATH starts the game
 # without the LARECOMP_* variables (no error, they just have no effect).
 # Only processes of build/liftoff.exe are waited for and stopped: the user's playtest copy (another folder) may be
