@@ -1081,10 +1081,16 @@ NVN(nvnQueuePresentTexture) {
     extern void game_pace_present(int interval);  // runtime/hle/game.c: the frame's vsync deadline
     static int force = -1;  // (test) LARECOMP_PRESENT_INTERVAL=<n>: the pacing as if the game had asked for n
     if (force < 0) force = getenv("LARECOMP_PRESENT_INTERVAL") ? atoi(getenv("LARECOMP_PRESENT_INTERVAL")) : 0;
-    game_pace_present(force ? force : w->interval);
     extern void backend_present_crop(const int crop[4]);  // (vulkan/device.c: the part of the texture the game shows)
-    backend_present_crop(w->crop);
-    if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
+    backend_present_crop(w->crop);  // (the pacing - game_pace_present - in vulkan/frames.c frames_present)
+    {   // the frame shown - after an in-between one when the frame rate is above the game's (vulkan/frames.c)
+        extern uint64_t g_frame_lists[];
+        extern int g_frame_nlists;
+        extern void frames_present(NvnTexture *window, const uint64_t *lists, int n, int interval);
+        int n = g_frame_nlists;
+        g_frame_nlists = 0;
+        if (i >= 0 && i < w->num) frames_present(HOST(NvnTexture, w->textures[i]), g_frame_lists, n, force ? force : w->interval);
+    }
 }
 
 // ================================================================== small state objects

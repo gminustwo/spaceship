@@ -570,7 +570,9 @@ static void tab_display(void) {
                        "30: only the frames the game draws itself.\n\n60, 90, 120, 144: the pictures in between as well - "
                        "the camera, the Pikmin and everything else move that much more smoothly, on a display that fast. "
                        "The game itself goes on exactly as it was made: nothing in it runs faster or plays differently. "
-                       "What you see is up to a thirtieth of a second later than at 30. Applies at once.", false))
+                       "What you see is up to a thirtieth of a second later than at 30. Applies at once."
+                       "\n\nPikmin 3 Deluxe: 60 for now, also at 90, 120 and 144 (one picture between each two of the "
+                       "game's), a sixtieth of a second later than at 30.", false))
             g_settings.frame_rate = fps[i];
     }
     // (runtime/nvn/vulkan/device.c present_mode; the swapchain is remade on a change)

@@ -3957,6 +3957,20 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     // snapshot: later CPU writes must not leak in. Shared by the draws of one submission binding the same range:
     // within a command list nothing writes guest memory (no inline UpdateUniformBuffer: that writes through below
     // and drops the shared copies).
+    extern volatile bool g_frames_replay;  // (in-between frames: frames.c)
+    extern void frames_cbuf(uint64_t addr, uint64_t size);
+    extern bool frames_cbuf_lerp(uint64_t addr, uint64_t size, float w, bool blend, void *out);
+    // (the frame again: its 3D's matrices part of the way back to the frame before's - depth-tested draws only: the 2D's
+    // ranges paired wrongly at times, a HUD piece's icon blacked out in the picture between, and the HUD hardly moves)
+    if (g_frames_replay) {
+        static uint8_t lerped[0x10000];
+        static float w = -1;  // (test) LARECOMP_FRAMES_W=<weight of this frame's against two frames before's>
+        if (w < 0) w = getenv("LARECOMP_FRAMES_W") ? (float)atof(getenv("LARECOMP_FRAMES_W")) : 0.75f;
+        if (frames_cbuf_lerp(r.addr, size, w, st.ds[0] && st.rt.depth, lerped))
+            return ubo_span(vk_transient_copy(lerped, size, 256), size);
+    } else {
+        frames_cbuf(r.addr, size);
+    }
     return ubo_span(guest_copy(r.addr, size), size);
 }
 
@@ -8592,6 +8606,9 @@ static void ring_relieve(void) {
                         (unsigned long long)mb, (SDL_GetTicksNS() - t0) / 1e6);
 }
 
+extern volatile bool g_frames_replay;  // (frames.c: the lists running again for an in-between picture)
+extern bool g_frames_skip;
+#define REPLAY_SKIP (g_frames_replay && g_frames_skip)
 static void exec_list(uint64_t handle, int depth) {
     uint64_t p = handle;
     for (int guard = 0; guard < 10000000; guard++) {
@@ -8787,7 +8804,9 @@ static void exec_list(uint64_t handle, int depth) {
                 clear(-1, 0, NULL, 0, r->x[0] != 0, r->f[0], has_stencil && r->x[2] != 0, (uint32_t)r->x[1], (uint32_t)r->x[2]);
             }
             break;
-        case CMD_DISPATCH: dispatch_compute((uint32_t)r->x[0], (uint32_t)r->x[1], (uint32_t)r->x[2]); break;
+        case CMD_DISPATCH:  // (in-between frames: compute's effects on the game's buffers happen once)
+            if (!REPLAY_SKIP) dispatch_compute((uint32_t)r->x[0], (uint32_t)r->x[1], (uint32_t)r->x[2]);
+            break;
         case CMD_DRAW_ARRAYS: draw(r, false); break;
         case CMD_DRAW_ELEMENTS: draw(r, true); break;
         case CMD_XFB_BIND:
@@ -8800,6 +8819,7 @@ static void exec_list(uint64_t handle, int depth) {
             guest_copy_flush();  // (cbuf copies shared within the submission are stale now)
             break;
         case CMD_FENCE_SYNC: {
+            if (REPLAY_SKIP) break;  // (in-between frames: the game's syncs and reports happen once)
             static int fence_flush = -1;
             if (fence_flush < 0) fence_flush = getenv("LARECOMP_FENCE_FLUSH") ? 1 : 0;
             if (fence_flush) renderer_flush();
@@ -8808,9 +8828,10 @@ static void exec_list(uint64_t handle, int depth) {
             break;
         }
         case CMD_REPORT_VALUE:  // (x0 the value, x1 where: runtime/nvn/cmdbuf.c)
-            if (r->x[1]) __atomic_store_n((uint32_t *)(uintptr_t)r->x[1], (uint32_t)r->x[0], __ATOMIC_RELEASE);
+            if (r->x[1] && !REPLAY_SKIP) __atomic_store_n((uint32_t *)(uintptr_t)r->x[1], (uint32_t)r->x[0], __ATOMIC_RELEASE);
             break;
         case CMD_REPORT_COUNTER: {
+            if (REPLAY_SKIP) break;
             // The game times its GPU work with these (two per frame) and drops to 30 fps when that looks slow: the
             // host clock now, replaced by the GPU's time at this point once the submission is done (cq_resolve).
             uint64_t *out = (uint64_t *)(uintptr_t)r->x[1];
@@ -8885,8 +8906,9 @@ static void exec_list(uint64_t handle, int depth) {
         case CMD_COPY_TEXTURE_TO_TEXTURE: { const TexRefRec *t = x; copy_texture(&t[0], &t[1], r->x[6]); break; }
         case CMD_DOWNSAMPLE: { const TexRefRec *t = x; copy_texture(&t[0], &t[1], 1); break; }
         case CMD_COPY_BUFFER_TO_TEXTURE: copy_buffer_to_texture(r->x[0], x); break;
-        case CMD_COPY_TEXTURE_TO_BUFFER: copy_texture_to_buffer(x, r->x[3]); break;
+        case CMD_COPY_TEXTURE_TO_BUFFER: if (!REPLAY_SKIP) copy_texture_to_buffer(x, r->x[3]); break;
         case CMD_COPY_BUFFER_TO_BUFFER:
+            if (REPLAY_SKIP) break;  // (into the game's memory: once)
             wait_why = "buffer -> buffer copy";
             renderer_flush();
             {
@@ -8905,7 +8927,47 @@ static void exec_list(uint64_t handle, int depth) {
 }
 
 bool renderer_batched(void);
+void backend_execute(uint64_t handle);
+// In-between frames (frames.c): the frame's command lists run again
+void vk_replay_lists(const uint64_t *lists, int n) {
+    for (int k = 0; k < n; k++) backend_execute(lists[k]);
+}
+// ... and the window's picture set aside meanwhile (back: put back)
+void vk_hold_image(NvnTexture *t, bool back) {
+    static TexBackend hold;
+    TexBackend *c = t ? vk_tex(t, true) : NULL;
+    if (!c || !c->image) return;
+    if (back && !hold.image) return;
+    if (!back && hold.image && (hold.width != c->width || hold.height != c->height || hold.format != c->format)) {
+        vk_views_forget(&hold);
+        vk_defer_image(hold.image, hold.mem);
+        hold.image = VK_NULL_HANDLE, hold.mem = VK_NULL_HANDLE;
+    }
+    vk_end_pass();
+    VkCommandBuffer cb = vk_cmd();
+    if (!hold.image) {
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = c->format,
+                                .extent = {c->width, c->height, 1}, .mipLevels = 1, .arrayLayers = 1,
+                                .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &hold.image, &hold.mem, NULL));
+        hold.format = c->format, hold.width = c->width, hold.height = c->height, hold.depth = 1, hold.layers = 1;
+        hold.levels = 1, hold.samples = 1, hold.aspect = VK_IMAGE_ASPECT_COLOR_BIT, hold.base_type = VK_IMAGE_VIEW_TYPE_2D;
+        vk_image_init_layout(cb, hold.image, hold.aspect);
+    }
+    vk_full_barrier(cb);
+    VkImageCopy cp = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                      .extent = {c->width, c->height, 1}};
+    if (back) vkCmdCopyImage(cb, hold.image, VK_IMAGE_LAYOUT_GENERAL, c->image, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+    else vkCmdCopyImage(cb, c->image, VK_IMAGE_LAYOUT_GENERAL, hold.image, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+    vk_full_barrier(cb);
+}
+// The command lists executed since the last present, in order (in-between frames: runtime/nvn/vulkan/frames.c)
+uint64_t g_frame_lists[4096];
+int g_frame_nlists;
 void backend_execute(uint64_t handle) {
+    if (!g_frames_replay && g_frame_nlists < 4096) g_frame_lists[g_frame_nlists++] = handle;
     gmem_grow();  // (macOS: the heap window grown before this list records anything)
     gmem_pieces_sync();  // (a dma-buf window binding only pools' pieces: the pieces of pools made since, bound)
     PROF_T0();
