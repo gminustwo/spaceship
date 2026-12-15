@@ -26,6 +26,7 @@ class Nso32:
         import lz4.block
         raw = open(path, 'rb').read()
         assert raw[:4] == b'NSO0', path
+        self.build_id = raw[0x40:0x48].hex()
         flags = struct.unpack_from('<I', raw, 0xC)[0]
         segs = []
         for i in range(3):
@@ -360,9 +361,20 @@ def analyze(m, entry, seen, tables, entries, live_in, flagret):
     return labels, direct, setter, need, live_at[entry], readers, live_out
 
 
+# The runtime's hooks into the game's own functions: at the function's start, rt_<name>(c) is called first (its
+# arguments in r0.., as the game's code passes them). By the module's build id (the first 8 bytes) and address.
+HOOKS = {
+    # Pikmin 3 Deluxe v1.1.3: the perspective projection's matrix made from near, far, fov and aspect (+0xac): the
+    # camera widened for a wider window (runtime/hle/p3wide.c)
+    ('d467f5ad367bbee8', 0x12e6e3c): 'rt_p3_projection',
+}
+
+
 def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_entry, flagret, live_in, live_out, noret):
     out = [f'void {fname(GUEST_WINDOW + entry)}(Cpu *restrict c) {{', f'    ENTER32({entry:#x}u);',
            '    uint32_t fN = 0, fZ = 0, fC = 0, fV = 0, fa = 0, fb = 0, fr = 0; float fx = 0, fy = 0; double dx = 0, dy = 0;']
+    hook = HOOKS.get((m.nso.build_id, entry))
+    if hook: out.insert(1, f'    {{ extern void {hook}(Cpu *); {hook}(c); }}')
     if live_entry & NZCV:
         out.append('    fN = c->nzcv >> 31; fZ = c->nzcv >> 30 & 1; fC = c->nzcv >> 29 & 1; fV = c->nzcv >> 28 & 1;')
     order = sorted(seen)
