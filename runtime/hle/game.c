@@ -34,6 +34,11 @@ static const Place g_places[] = {
     {2, "/caveinfo/us/ch_", "challenge mode"}, {2, "/caveinfo/us/vs_", "2-player battle"},
     {2, "/map/tutorial/", "Valley of Repose"}, {2, "/map/forest/", "Awakening Wood"}, {2, "/map/yakushima/", "Perplexing Pool"},
     {2, "/map/last", "Wistful Wild"}, {2, "/map/zukan/", "the Piklopedia"}, {2, "/worldmap.szs", "the world map"}, {2, "/title.szs", "the title"},
+    // Pikmin 3 Deluxe: CMCmn/map/<area>.szs as an area is entered (mapC is where the prologue lands, in the snow)
+    {3, "/map/giugno.szs", "the title"}, {3, "/map/mapA_side", "Tropical Wilds (Olimar's side story)"},
+    {3, "/map/mapD_side", "Twilight River (Olimar's side story)"}, {3, "/map/mapB_vp", "a Bingo Battle"}, {3, "/map/mapD_vp", "a Bingo Battle"},
+    {3, "/map/mapA.szs", "Tropical Wilds"}, {3, "/map/mapB.szs", "Garden of Hope"}, {3, "/map/mapC.szs", "Distant Tundra"},
+    {3, "/map/mapD.szs", "Twilight River"}, {3, "/map/mapE.szs", "Formidable Oak"}, {3, "/map/mis", "Mission Mode"},
 };
 static _Atomic(const char *) g_place;
 const char *game_level_name(void) { const char *p = g_place; return p ? p : "-"; }
@@ -43,7 +48,8 @@ bool game_in_battle(void) { return false; }
 // Each file the game opens (services/fs.c)
 void game_romfs_read(const char *path) {
     if (ENV("LARECOMP_FILES_LOG")) LOG("[files] %s\n", path);  // (debug)
-    const int game = !strcmp(title_now()->key, "liftoff1") ? 1 : !strcmp(title_now()->key, "liftoff2") ? 2 : 0;
+    const int game = !strcmp(title_now()->key, "liftoff1") ? 1 : !strcmp(title_now()->key, "liftoff2") ? 2 :
+                     !strcmp(title_now()->key, "liftoff3") ? 3 : 0;
     for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++) {
         if (g_places[i].game != game || !strstr(path, g_places[i].in)) continue;
         if (g_place == g_places[i].name) return;
