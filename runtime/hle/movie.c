@@ -26,6 +26,21 @@
 
 #define MOVIE_EOS 4u
 
+// (debug) LARECOMP_MOVIE_TRACE=<n>: the first n calls into the extractor and decoders, each with its time
+#include <stdarg.h>
+static void mtrace(const char *fmt, ...) {
+    static long left = -2;
+    if (left == -2) left = getenv("LARECOMP_MOVIE_TRACE") ? atol(getenv("LARECOMP_MOVIE_TRACE")) : 0;
+    if (left <= 0) return;
+    left--;
+    char line[256];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    LOG("[mtrace] %s\n", line);
+}
+
 // ------------------------------------------------------------------ 32-bit games' objects
 // A 32-bit game (Pikmin 3 Deluxe) has 4-byte pointers in its objects: the host state is found through a handle there
 // instead (an index into this table), its vtables have 4-byte entries, its movie::Buffer is the SDK's own layout
@@ -408,6 +423,7 @@ static void ex_read(Cpu *c) {
     ex_fill(e);
     if (!e->have_pkt) { c->x[0] = 1; return; }
     uint32_t n = (uint32_t)e->pkt->size;
+    mtrace("read stream %d time %lld size %u", e->pkt->stream_index, (long long)e->pkt->pts, n);
     if (n > b->capacity) { LOG("[movie] packet %u > buffer %llu\n", n, b->capacity); n = (uint32_t)b->capacity; }
     memcpy((void *)(uintptr_t)b->base, e->pkt->data, n);
     b->offset = 0;
@@ -447,6 +463,7 @@ static void ex_cached_duration(Cpu *c) {
     int64_t dur = e->fmt && e->fmt->duration > 0 ? e->fmt->duration : INT64_MAX / 4;
     if (c->x[1]) *(int64_t *)(uintptr_t)c->x[1] = 1;
     if (c->x[2]) *(int64_t *)(uintptr_t)c->x[2] = dur;
+    mtrace("cached duration");
     c->x[0] = 0;
 }
 
@@ -515,6 +532,7 @@ static void movie_extractor_make(Cpu *c) {
 #define NIN 4
 #define NOUT 6
 #define NPENDING 16
+#define NQUEUE 64  // input waiting for room in the outputs (dec_acquire_input): two seconds of a 30 fps movie's frames
 
 typedef struct {
     int idx;
@@ -545,6 +563,8 @@ typedef struct {
     int npending;
     bool eos_pending;
     int64_t eos_time;
+    struct { AVPacket *pkt; int64_t time; } queue[NQUEUE];  // (a copy of each; pkt NULL: the end of stream)
+    int nqueue;
     bool stopped;  // Stop / destroyed: no more events (see dec_stop)
     uint64_t player;  // the CMoviePlayer feeding it (a video decoder: dec_send_input), 0 = not known
     int next_out;     // the output buffer after the last one used (emit_frame: round the ring)
@@ -707,17 +727,27 @@ static void movie_stats(void) {
     last = now;
 }
 
+// Input is taken while there's room to keep it, whether or not the outputs have room for what it decodes to: what they
+// haven't room for waits as it came, in order (queue), decoded as outputs free up (dec_pump) - as the console's decoder
+// takes its input. Pikmin 3 Deluxe's movies (the opening) hold a second of video, then a second of sound, and so on,
+// and its player reads them in that order: with input refused while the outputs were full (6 frames, given back one
+// a frame), the next second of sound came only once the video before it had nearly been shown, and the sound ran out
+// - a gap every second, and the movie, its clock the sound's, at 70% of its speed (2026-12-15).
+static bool outputs_ready(Decoder *d) {
+    int out_free = 0;
+    for (int i = 0; i < NOUT; i++) if (!d->out_busy[i]) out_free++;
+    return out_free >= 2 && !d->npending;
+}
+
 static void dec_acquire_input(Cpu *c) {
     Decoder *d = self_state(c);
     n_acq_in++;
     movie_stats();
     pthread_mutex_lock(&d->lock);
-    int out_free = 0;
-    for (int i = 0; i < NOUT; i++) if (!d->out_busy[i]) out_free++;
-    if (out_free < 2 || d->npending) {  // backpressure
-        static uint64_t nbp;
-        if (d->video && getenv("LARECOMP_MOVIE_TIMING") && (++nbp % 50) == 1)
-            LOG("[movie] input refused (%llu so far): outputs free %d, pending %d\n", (unsigned long long)nbp, out_free, d->npending);
+    int taken = 0;  // (the game takes several before sending any: room for each, and an end of stream)
+    for (int i = 0; i < NIN; i++) taken += d->in_busy[i];
+    if (d->nqueue + taken + 2 > NQUEUE) {
+        mtrace("%s acquire input: refused (%d waiting)", d->video ? "video" : "audio", d->nqueue);
         pthread_mutex_unlock(&d->lock);
         c->x[0] = 1;
         return;
@@ -727,6 +757,7 @@ static void dec_acquire_input(Cpu *c) {
         if (!d->in_busy[i]) { if (idx < 0) idx = i; else free_n++; }
     if (idx >= 0) d->in_busy[idx] = true;
     pthread_mutex_unlock(&d->lock);
+    mtrace("%s acquire input: %d", d->video ? "video" : "audio", idx);
     if (idx < 0) { c->x[0] = 1; return; }
     *(int32_t *)(uintptr_t)c->x[1] = idx;
     if (c->x[2]) *(int32_t *)(uintptr_t)c->x[2] = free_n;
@@ -791,6 +822,13 @@ static bool emit_frame(Decoder *d, AVFrame *f, int64_t time, uint32_t flags) {
                 out[i * ch + k] = (int16_t)(s * 32767.0f);
             }
         size = (uint32_t)(n * ch * 2);
+        static int on = -1, na;  // (debug) LARECOMP_MOVIE_TIMING: the first audio frames' format and loudest sample
+        if (on < 0) on = getenv("LARECOMP_MOVIE_TIMING") != NULL;
+        if (on && na++ < 6) {
+            int peak = 0;
+            for (int i = 0; i < n * ch; i++) peak = abs(out[i]) > peak ? abs(out[i]) : peak;
+            LOG("[movie] audio frame: format %d, %d samples, %d channels, loudest %d\n", f->format, n, ch, peak);
+        }
     }
     d->out_busy[slot] = true;
     d->out_size[slot] = size;
@@ -837,6 +875,34 @@ static bool collect_frames(Decoder *d, int64_t time) {
     return produced;
 }
 
+// A packet (or with MOVIE_EOS, the end of stream) through the decoder, its frames into the outputs; lock held
+static bool dec_decode(Decoder *d, AVPacket *pkt, uint32_t flags, int64_t time) {
+    if (pkt) avcodec_send_packet(d->ctx, pkt);
+    if (flags & MOVIE_EOS) avcodec_send_packet(d->ctx, NULL);
+    bool produced = collect_frames(d, time);
+    if (flags & MOVIE_EOS) d->eos_pending = true, d->eos_time = time;
+    return flush_pending(d) || produced;
+}
+
+// The input waiting (dec_acquire_input) decoded while the outputs have room; lock held
+static bool dec_pump(Decoder *d) {
+    bool produced = false;
+    while (d->nqueue && outputs_ready(d)) {
+        AVPacket *q = d->queue[0].pkt;
+        int64_t t = d->queue[0].time;
+        memmove(d->queue, d->queue + 1, (size_t)--d->nqueue * sizeof d->queue[0]);
+        if (!d->skipped || !q) produced |= dec_decode(d, q, q ? 0 : MOVIE_EOS, t);
+        av_packet_free(&q);
+        d->used_ns = plat_now_ns();  // (movie_skip: a decoder still at its input is in use)
+    }
+    return produced;
+}
+
+static void dec_drop_queue(Decoder *d) {  // (lock held)
+    for (int i = 0; i < d->nqueue; i++) av_packet_free(&d->queue[i].pkt);
+    d->nqueue = 0;
+}
+
 static void dec_send_input(Cpu *c) {
     Decoder *d = self_state(c);
     n_send++;
@@ -844,19 +910,30 @@ static void dec_send_input(Cpu *c) {
     int idx = (int)c->x[1], off = (int)c->x[2], size = (int)c->x[3];
     int64_t time = (int64_t)c->x[4];
     uint32_t flags = (uint32_t)c->x[5];
+    mtrace("%s send %d size %d time %lld flags %x", d->video ? "video" : "audio", idx, size, (long long)time, flags);
     pthread_mutex_lock(&d->lock);
     d->used_ns = plat_now_ns();
-    if (size > 0 && idx >= 0 && idx < NIN && !d->skipped) {
-        av_packet_unref(d->pkt);
-        d->pkt->data = d->in_mem[idx] + off;
-        d->pkt->size = size;
-        d->pkt->pts = time;
-        avcodec_send_packet(d->ctx, d->pkt);
+    bool produced = dec_pump(d);
+    bool data = size > 0 && idx >= 0 && idx < NIN && !d->skipped;
+    if ((data || (flags & MOVIE_EOS)) && !d->skipped && (d->nqueue || !outputs_ready(d)) && d->nqueue + 2 <= NQUEUE) {
+        if (data) {  // (waits for room in the outputs: a copy, the game's input buffer is free again)
+            AVPacket *q = av_packet_alloc();
+            if (q && av_new_packet(q, size) == 0) {
+                memcpy(q->data, d->in_mem[idx] + off, size);
+                d->queue[d->nqueue].pkt = q, d->queue[d->nqueue++].time = time;
+            } else
+                av_packet_free(&q);
+        }
+        if (flags & MOVIE_EOS) d->queue[d->nqueue].pkt = NULL, d->queue[d->nqueue++].time = time;
+    } else {
+        if (data) {
+            av_packet_unref(d->pkt);
+            d->pkt->data = d->in_mem[idx] + off;
+            d->pkt->size = size;
+            d->pkt->pts = time;
+        }
+        produced |= dec_decode(d, data ? d->pkt : NULL, flags, time);
     }
-    if (flags & MOVIE_EOS) avcodec_send_packet(d->ctx, NULL);
-    bool produced = collect_frames(d, time);
-    if (flags & MOVIE_EOS) { d->eos_pending = true; d->eos_time = time; }
-    produced |= flush_pending(d);
     if (idx >= 0 && idx < NIN) d->in_busy[idx] = false;
     {   // (debug) LARECOMP_MOVIE_TIMING=<n>: the first n video inputs - decode time, outputs free, queued
         static long left = -2;
@@ -913,6 +990,7 @@ static void dec_acquire_output(Cpu *c) {
     pthread_mutex_lock(&d->lock);
     if (d->video && !d->nready && d->ctx && !d->stopped) collect_frames(d, 0);  // (finished since the last send)
     if (!d->nready || (d->video && !(d->ready[0].flags & MOVIE_EOS) && !video_due(d, d->ready[0].time))) {
+        mtrace("%s acquire output: none (pending %d)", d->video ? "video" : "audio", d->npending);
         pthread_mutex_unlock(&d->lock);
         c->x[0] = 1;
         return;
@@ -921,6 +999,7 @@ static void dec_acquire_output(Cpu *c) {
     memmove(d->ready, d->ready + 1, --d->nready * sizeof *d->ready);
     if (d->video && !(r.flags & MOVIE_EOS)) d->frames_out++, g_picture_ns = plat_now_ns();
     int remaining = d->nready;
+    mtrace("%s acquire output: %d time %lld", d->video ? "video" : "audio", r.idx, (long long)r.time);
     pthread_mutex_unlock(&d->lock);
     *(int32_t *)(uintptr_t)c->x[1] = r.idx;
     if (c->x[2]) *(int64_t *)(uintptr_t)c->x[2] = r.time;
@@ -944,8 +1023,10 @@ static void dec_get_output_buffer(Cpu *c) {
     {   // (debug) LARECOMP_MOVIE_TIMING: what the game's Buffer holds when it asks
         static int on = -1, n;
         if (on < 0) on = getenv("LARECOMP_MOVIE_TIMING") != NULL;
-        if (on && d->video && n++ < 6)
-            LOG("[movie] GetOutputBuffer %d: the game's Buffer base %llx capacity %d size %d offset %d\n", i,
+        static int na;
+        if (on && (d->video ? n++ < 6 : na++ < 6))
+            LOG("[movie] GetOutputBuffer %s %d: the game's Buffer base %llx capacity %d size %d offset %d\n",
+                d->video ? "video" : "audio", i,
                 (unsigned long long)b->base, (int)b->capacity, (int)b->size, (int)b->offset);  // (capacity: 64-bit)
     }
     if (d->video && b->base && b->capacity == 8) {
@@ -988,6 +1069,15 @@ static void dec_get_output_buffer(Cpu *c) {
         c->x[0] = 0;
         return;
     }
+    if (!d->video && g_guest.a32 && b->base && b->capacity >= d->out_size[i]) {
+        // Pikmin 3 Deluxe: a buffer of the game's own for the sound too (32 KB), which it then reads - its own pointer,
+        // not the Buffer's base. Handing it ours left its buffer empty: the opening movie was silent.
+        memcpy((void *)(uintptr_t)b->base, d->out_mem[i], d->out_size[i]);
+        b->offset = 0;
+        b->size = (int32_t)d->out_size[i];
+        c->x[0] = 0;
+        return;
+    }
     memset(b, 0, sizeof *b);
     b->base = (uint64_t)(uintptr_t)d->out_mem[i];
     b->capacity = d->out_cap;
@@ -1010,9 +1100,11 @@ static void dec_release_output(Cpu *c) {
     }
     dec_signal(c, d, 0);  // input may be accepted again
     int i = (int)c->x[1];
+    mtrace("%s release %d", d->video ? "video" : "audio", i);
     pthread_mutex_lock(&d->lock);
     if (i >= 0 && i < NOUT) d->out_busy[i] = false;
     bool produced = flush_pending(d);
+    produced |= dec_pump(d);
     pthread_mutex_unlock(&d->lock);
     if (produced) dec_signal(c, d, 1);
     c->x[0] = 0;
@@ -1028,6 +1120,7 @@ static void dec_dtor(Cpu *c) {
     for (int i = 0; i < NOUT; i++) buf_put(d->out_mem[i], d->out_cap), d->out_mem[i] = NULL;
     for (int i = 0; i < d->npending; i++) av_frame_free(&d->pending[i]);
     d->npending = d->nready = 0;
+    dec_drop_queue(d);
     av_frame_free(&d->frame);
     av_packet_free(&d->pkt);
     if (d->sws) sws_freeContext(d->sws), d->sws = NULL;
@@ -1102,12 +1195,17 @@ static void movie_skip(void) {
             avcodec_flush_buffers(d->ctx);  // (the frames it was working on: none shown)
             for (int k = 0; k < d->npending; k++) av_frame_free(&d->pending[k]);
             d->npending = 0;
+            bool eos = false;  // (input waiting: gone - but for an end of stream, which goes in now)
+            for (int k = 0; k < d->nqueue; k++) eos |= !d->queue[k].pkt;
+            dec_drop_queue(d);
+            if (eos) avcodec_send_packet(d->ctx, NULL), d->eos_pending = true, d->eos_time = 0;
             int kept = 0;  // (frames ready for the game: gone, their buffers free again; an end of stream stays)
             for (int k = 0; k < d->nready; k++) {
                 if (d->ready[k].flags & MOVIE_EOS) d->ready[kept++] = d->ready[k];
                 else d->out_busy[d->ready[k].idx] = false;
             }
             d->nready = kept;
+            if (eos) flush_pending(d);
         }
         pthread_mutex_unlock(&d->lock);
     }
