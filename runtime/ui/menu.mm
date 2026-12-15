@@ -959,13 +959,16 @@ static void cheat_files_section(void);
 static void tab_cheats_pikmin(void) {
     opt_begin("##cheats", ImGui::GetFontSize() / 34);
     opt_section("Cheats");
-    if (opt_toggle("Captains take no damage", &g_settings.cheat_inf_hp, false,
-                   "Olimar, Louie and the President can be bitten, burned, shocked and stepped on without losing any health. "
-                   "Pikmin still can be hurt."))
+    bool p3 = title_now()->a32;  // (Pikmin 3 Deluxe: runtime/hle/p3cheats.c; its captains' health not found yet)
+    if (!p3 && opt_toggle("Captains take no damage", &g_settings.cheat_inf_hp, false,
+                          "Olimar, Louie and the President can be bitten, burned, shocked and stepped on without losing any "
+                          "health. Pikmin still can be hurt."))
         settings_save();
     if (opt_toggle("Stop the clock", &g_settings.cheat_stop_day, false,
-                   "The sun stays where it is: the day doesn't end while this is on. Turn it off again to let the day go on "
-                   "(or go back to orbit from the pause menu)."))
+                   p3 ? "The sun stays where it is: the day doesn't end while this is on. Turn it off again to let the day go "
+                        "on (or end the day from the pause menu)."
+                      : "The sun stays where it is: the day doesn't end while this is on. Turn it off again to let the day go "
+                        "on (or go back to orbit from the pause menu)."))
         settings_save();
     cheat_files_section();
     opt_end();

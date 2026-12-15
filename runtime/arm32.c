@@ -294,7 +294,12 @@ void debug_peek32(void) {
         char *end = strchr(tok, ',');
         if (end) *end = 0;
         uint32_t a = (uint32_t)strtoul(tok, &tok, 16);
-        while (*tok == '+') { uint32_t o = (uint32_t)strtoul(tok + 1, &tok, 16); a = *(uint32_t *)g2h(a + o); }
+        while (*tok == '+' && a) { uint32_t o = (uint32_t)strtoul(tok + 1, &tok, 16); a = *(uint32_t *)g2h(a + o); }
+        if (!a) {  // (a null pointer on the way: not made yet)
+            LOG("[peek] %s: null\n", buf);
+            tok = end ? end + 1 : NULL;
+            continue;
+        }
         if (*tok == ':') a += (uint32_t)strtoul(tok + 1, &tok, 16);
         int n = 0;
         for (int k = 0; k < 24; k++) n += snprintf(line + n, sizeof line - n, " %x", *(uint32_t *)g2h(a + 4 * k));

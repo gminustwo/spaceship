@@ -132,6 +132,7 @@ void game_pace_present(int interval) {
         LOG("[pace] frames presented by thread %x\n", t ? t->handle : 0);
     }
     atmo_cheats_frame();
+    { extern void p3_cheats_frame(void); p3_cheats_frame(); }  // (runtime/hle/p3cheats.c)
     {   // (test) LARECOMP_MEMSCAN: runtime/hle/memscan.c
         extern void memscan_frame(uint64_t);
         extern uint64_t renderer_present_count(void);
