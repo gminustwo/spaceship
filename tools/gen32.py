@@ -569,12 +569,15 @@ def main():
     order = sorted(found)
     nchunks, body, refs, size, fns = 0, [], set(), 0, 0
 
-    def flush():
+    def flush(done):
         nonlocal nchunks, body, refs, size, fns
         text = ['#include "cpu32.h"\n'] + [f'void {fname(GUEST_WINDOW + r)}(Cpu *restrict c);\n' for r in sorted(refs)]
         write_if_changed(os.path.join(args.outdir, f'{args.name}_{nchunks:03d}.c'), ''.join(text) + '\n'.join(body) + '\n')
         nchunks += 1
         body, refs, size, fns = [], set(), 0, 0
+        # (each file whole on disk, then said so: the start screen's setup compiles the files a progress line counts -
+        # runtime/gamebuild.c read_gen_log - the last one too)
+        print(f'{args.name}: progress {done}/{len(order)} files {nchunks}', file=sys.stderr, flush=True)
     for idx, e in enumerate(order):
         seen, ext, tables, calls, crefs = found[e]
         labels, direct, setter, need, le, readers, live_out = res[e]
@@ -583,9 +586,8 @@ def main():
         refs |= r
         size += sum(len(x) + 1 for x in lines)
         fns += 1
-        if size >= args.chunk_bytes or fns >= args.chunk: flush()
-        if idx % 5000 == 0: print(f'{args.name}: progress {idx}/{len(order)} files {nchunks}', file=sys.stderr, flush=True)
-    if body: flush()
+        if size >= args.chunk_bytes or fns >= args.chunk: flush(idx + 1)
+    if body: flush(len(order))
     for fn in os.listdir(args.outdir):
         mm = re.fullmatch(re.escape(args.name) + r'_(\d{3})\.c', fn)
         if mm and int(mm.group(1)) >= nchunks: os.remove(os.path.join(args.outdir, fn))

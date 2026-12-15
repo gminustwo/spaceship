@@ -12,6 +12,7 @@
 #include "paths.h"
 #include "platform.h"
 #include "rt.h"
+#include "title.h"
 
 // From the Makefile: the flags the game code is compiled and linked with (as `make` builds it in a source checkout)
 #ifndef GAMELIB_CFLAGS
@@ -334,6 +335,9 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     uint64_t t0 = plat_now_ns();
     static bool registered;
     if (!registered) registered = true, atexit(end_all);
+    // (the start screen builds before the game boots: the guest's layout is chosen here for the game being built - a
+    // 32-bit game's modules sit elsewhere, and its code comes from the 32-bit generator)
+    layout_choose(title_now()->a32);
     Tools t;
     if (!find_tools(&t)) {
         snprintf(why, why_size, "the game code builder is missing from this copy of Liftoff");
@@ -579,6 +583,17 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
             char last[300];
             log_tail(log, last, sizeof last);
             LOG("[gamebuild] linking failed: %s\n", last);
+            FILE *lf = fopen(log, "rb");  // (the linker's own words, its last 3 KB: what was missing)
+            if (lf) {
+                char buf[3072];
+                fseek(lf, 0, SEEK_END);
+                long sz = ftell(lf), from = sz > (long)sizeof buf - 1 ? sz - (long)sizeof buf + 1 : 0;
+                fseek(lf, from, SEEK_SET);
+                size_t n = fread(buf, 1, sizeof buf - 1, lf);
+                buf[n] = 0;
+                fclose(lf);
+                LOG("[gamebuild] the linker said:\n%s\n", buf);
+            }
             snprintf(why, why_size, "the game code didn't link");
             ok = false;
         }

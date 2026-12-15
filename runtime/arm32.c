@@ -303,6 +303,18 @@ void debug_peek32(void) {
     }
 }
 void debug_peek32_frame(uint64_t frame) {
+    {   // (debug) LARECOMP_POKE32=<hex addr>=<hex u32>,...: those words written every frame (a 32-bit game's)
+        const char *pk = getenv("LARECOMP_POKE32");
+        for (const char *p = pk; p && *p && g_guest.a32;) {
+            char *e;
+            uint32_t a = (uint32_t)strtoul(p, &e, 16);
+            if (*e != '=') break;
+            uint32_t v = (uint32_t)strtoul(e + 1, &e, 16);
+            if (a) *(volatile uint32_t *)g2h(a) = v;
+            p = *e == ',' ? e + 1 : e;
+            if (!*e) break;
+        }
+    }
     static int every = -1;
     if (every < 0) every = getenv("LARECOMP_PEEK32_EVERY") ? atoi(getenv("LARECOMP_PEEK32_EVERY")) : 0;
     if (every > 0 && frame % (uint64_t)every == 0) debug_peek32();
