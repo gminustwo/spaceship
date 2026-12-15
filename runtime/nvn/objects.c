@@ -496,7 +496,59 @@ static NvnTexture *texture_from_builder(uint64_t b) {
     return t;
 }
 
+// A 32-bit game's textures are shared by what they're made of (the builder's fields, its pool as the storage address):
+// an NVNtexture is plain data on the Switch, and Pikmin 3 Deluxe copies one and finalizes the original while the copy
+// is used on - over a thousand a second, made and finalized again each frame. One host texture per kind, never freed:
+// a copy's pointer stays good, and the number of them stays that of the different textures.
+typedef struct { uint8_t key[0x58]; NvnTexture *t; } TexShare;
+static TexShare *g_tshare;
+static size_t g_tshare_cap, g_tshare_n;
+static pthread_mutex_t g_tshare_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t tshare_hash(const uint8_t *k) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (int i = 0; i < 0x58; i++) h = (h ^ k[i]) * 0x100000001b3ull;
+    return h;
+}
+static NvnTexture *texture_shared(uint64_t b) {
+    uint8_t key[0x58];
+    memcpy(key, (const void *)(uintptr_t)(b + 8), sizeof key);
+    uint64_t pool = G(uint64_t, b, 0x38), storage = pool && HOST(NvnPool, pool) ? HOST(NvnPool, pool)->storage : 0;
+    memcpy(key + 0x30, &storage, 8);  // (builder +0x38: the pool, as the memory it stands for)
+    pthread_mutex_lock(&g_tshare_lock);
+    if ((g_tshare_n + 1) * 2 > g_tshare_cap) {
+        size_t old = g_tshare_cap;
+        TexShare *o = g_tshare;
+        g_tshare_cap = old ? old * 2 : 4096;
+        g_tshare = calloc(g_tshare_cap, sizeof *g_tshare);
+        for (size_t i = 0; i < old; i++)
+            if (o[i].t) {
+                size_t j = tshare_hash(o[i].key) & (g_tshare_cap - 1);
+                while (g_tshare[j].t) j = (j + 1) & (g_tshare_cap - 1);
+                g_tshare[j] = o[i];
+            }
+        free(o);
+    }
+    size_t j = tshare_hash(key) & (g_tshare_cap - 1);
+    while (g_tshare[j].t && memcmp(g_tshare[j].key, key, sizeof key)) j = (j + 1) & (g_tshare_cap - 1);
+    NvnTexture *t = g_tshare[j].t;
+    if (!t) {
+        t = texture_from_builder(b);
+        nvn_live_add(t);
+        memcpy(g_tshare[j].key, key, sizeof key);
+        g_tshare[j].t = t;
+        if (++g_tshare_n % 1000 == 0) LOG("[nvn] %zu different textures\n", g_tshare_n);
+    }
+    pthread_mutex_unlock(&g_tshare_lock);
+    return t;
+}
+RT_ON_RESET(tshare_reset) { free(g_tshare); g_tshare = NULL; g_tshare_cap = g_tshare_n = 0; }
+
 NVN(nvnTextureInitialize) {
+    if (g_guest.a32) {
+        SET_HOST(A(0), texture_shared(A(1)));
+        RET(1);
+        return;
+    }
     NvnTexture *t = texture_from_builder(A(1));
     if (t->flags & 2)
         LOG("[nvn] video texture %p: %ux%u fmt %#x flags %#x target %u addr %llx stride %llu\n", t, t->width, t->height,
@@ -523,12 +575,7 @@ static void texture_unregister(NvnTexture *t) {
 }
 NVN(nvnTextureFinalize) {
     NvnTexture *t = HOST(NvnTexture, A(0));
-    // An NVNtexture is plain data on the Switch: a game may copy one and finalize the original while the copy is used on
-    // (Pikmin 3 Deluxe does, as it loads textures). Its texture stays then: a copy's pointer to it stays good. (TODO: free
-    // it once no copy is registered any more; 64-bit games' are freed as before.)
-    if (g_guest.a32) {
-        static _Atomic int kept;
-        if (t && (kept++ % 1000) == 0) LOG("[nvn] texture finalized, kept for its copies (%d so far)\n", kept);
+    if (g_guest.a32) {  // (shared: texture_shared)
         SET_HOST(A(0), 0);
         return;
     }

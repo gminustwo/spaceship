@@ -1210,6 +1210,8 @@ static void dump_threads_(bool running_only) {
                 if (next <= fp) break;
                 fp = next;
             }
+            extern void callring_thread(KThread *t, int n);  // (runtime/fnprof.c, LARECOMP_CALLRING)
+            if (!t->wait_kind && !t->in_sync_wait) callring_thread(t, 24);
             continue;
         }
         const char *ln = loader_symbol_at(c->x[30], &off);

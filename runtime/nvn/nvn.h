@@ -121,6 +121,9 @@ typedef struct {
     // and its callback adds none - chunks of the game memory last added (game_mem), the next one spill_idx
     uint64_t game_mem;
     int spill_idx;
+    // control memory: the game gives some (AddControlMemory) and reads how much each recording took - none of it is
+    // used, but a recording counts some, as on the Switch: Pikmin 3 Deluxe doesn't submit one that took none
+    uint64_t ctrl_size, ctrl_used;
 } NvnCmdBuf;
 
 // One recorded command: header, the call's integer and float arguments, then copied data.
@@ -150,6 +153,7 @@ enum {
     CMD_RESET_COUNTER,
     CMD_XFB_BIND, CMD_XFB_BEGIN, CMD_XFB_END,  // transform feedback: buffer (index, address, size); its start / end
     CMD_SET_DEPTH_CLAMP,
+    CMD_REPORT_VALUE,  // (value, address): the value written there when the GPU gets that far
     CMD_COUNT
 };
 

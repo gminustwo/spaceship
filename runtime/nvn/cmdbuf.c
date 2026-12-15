@@ -89,16 +89,24 @@ NVN(nvnCommandBufferAddCommandMemory) {
     cb->used = 0;
     cb->game_mem = mem, cb->spill_idx = 0;  // (recording into this memory again: its spill chunks are free again)
 }
-NVN(nvnCommandBufferAddControlMemory) { (void)c; }
+NVN(nvnCommandBufferAddControlMemory) {  // (cmd, memory, size)
+    NvnCmdBuf *cb = cb_of(A(0));
+    cb->ctrl_size = A(2), cb->ctrl_used = 0;
+}
+#define CTRL_PER_LIST 64  // (control memory a recording counts as using)
 NVN(nvnCommandBufferGetCommandMemorySize) { RET(cb_of(A(0))->size); }
 NVN(nvnCommandBufferGetCommandMemoryUsed) { RET(cb_of(A(0))->used); }
 NVN(nvnCommandBufferGetCommandMemoryFree) {
     NvnCmdBuf *cb = cb_of(A(0));
     RET(cb->size > cb->used + JUMP_RESERVE ? cb->size - cb->used - JUMP_RESERVE : 0);
 }
-NVN(nvnCommandBufferGetControlMemorySize) { RET(0x10000); }
-NVN(nvnCommandBufferGetControlMemoryUsed) { RET(0); }
-NVN(nvnCommandBufferGetControlMemoryFree) { RET(0x10000); }
+NVN(nvnCommandBufferGetControlMemorySize) { NvnCmdBuf *cb = cb_of(A(0)); RET(cb->ctrl_size ? cb->ctrl_size : 0x10000); }
+NVN(nvnCommandBufferGetControlMemoryUsed) { RET(cb_of(A(0))->ctrl_used); }
+NVN(nvnCommandBufferGetControlMemoryFree) {
+    NvnCmdBuf *cb = cb_of(A(0));
+    uint64_t size = cb->ctrl_size ? cb->ctrl_size : 0x10000;
+    RET(size > cb->ctrl_used ? size - cb->ctrl_used : 0);
+}
 NVN(nvnCommandBufferSetMemoryCallback) { cb_of(A(0))->callback = A(1); }
 NVN(nvnCommandBufferGetMemoryCallback) { RET(cb_of(A(0))->callback); }
 NVN(nvnCommandBufferSetMemoryCallbackData) { cb_of(A(0))->callback_data = A(1); }
@@ -145,6 +153,7 @@ NVN(nvnCommandBufferEndRecording) {
     NvnCmdBuf *cb = cb_of(A(0));
     rec(c, cb, CMD_END, 0);
     cb->recording = false;
+    cb->ctrl_used += CTRL_PER_LIST;
     RET(cb->start);
 }
 NVN(nvnCommandBufferIsRecording) { RET(cb_of(A(0))->recording); }
@@ -550,7 +559,9 @@ NVN(nvnCommandBufferReportCounter) {
     Snap s = snap(c);
     record(c, CMD_REPORT_COUNTER, 0, &s);
 }
-NVN(nvnCommandBufferReportValue) { (void)c; }
+// ReportValue(cmd, value, address): a 32-bit value the GPU writes when it gets there - a game's way to know how far the
+// GPU is (Pikmin 3 Deluxe waits for them). Written as the command list runs (runtime/nvn/vulkan/exec.c).
+NVN(nvnCommandBufferReportValue) { Snap s = snap(c); record(c, CMD_REPORT_VALUE, 0, &s); }
 NVN(nvnCommandBufferResetCounter) {
     static int nlog[32];
     if (A(1) < 32 && nlog[A(1)] < 3) {

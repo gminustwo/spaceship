@@ -8697,6 +8697,9 @@ static void exec_list(uint64_t handle, int depth) {
             if (r->x[1]) nvn_sync_set_seq(r->x[1], renderer_fence_seq());
             break;
         }
+        case CMD_REPORT_VALUE:  // (x0 the value, x1 where: runtime/nvn/cmdbuf.c)
+            if (r->x[1]) __atomic_store_n((uint32_t *)(uintptr_t)r->x[1], (uint32_t)r->x[0], __ATOMIC_RELEASE);
+            break;
         case CMD_REPORT_COUNTER: {
             // The game times its GPU work with these (two per frame) and drops to 30 fps when that looks slow: the
             // host clock now, replaced by the GPU's time at this point once the submission is done (cq_resolve).

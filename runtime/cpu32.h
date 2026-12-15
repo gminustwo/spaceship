@@ -15,6 +15,12 @@
 #define L16(a) LD16(GP(a))
 #define L32(a) LD32(GP(a))
 #define L64(a) LD64(GP(a))
+// (loads in a short loop that neither stores nor calls - a spin wait for another thread's write: the compiler would
+// read the memory once, before the loop, and the loop would never end; ARM reads it each time round)
+#define LV8(a) (*(volatile const uint8_t *)(uintptr_t)GP(a))
+#define LV16(a) (*(volatile const u16u *)(uintptr_t)GP(a))
+#define LV32(a) (*(volatile const u32u *)(uintptr_t)GP(a))
+#define LV64(a) (*(volatile const u64u *)(uintptr_t)GP(a))
 #define W8(a, v) ST8(GP(a), v)
 #define W16(a, v) ST16(GP(a), v)
 #define W32(a, v) ST32(GP(a), v)
