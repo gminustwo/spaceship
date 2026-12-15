@@ -41,6 +41,16 @@ void nvn_live_add(void *p) {
     live_put(p), live_n++;
     pthread_mutex_unlock(&live_lock);
 }
+bool nvn_live_has(void *p) {  // (without taking it)
+    if (!p) return false;
+    bool found = false;
+    pthread_mutex_lock(&live_lock);
+    for (size_t i = live_cap ? live_hash(p, live_cap) : 0, n = 0; live_cap && live_set[i] && n < live_cap;
+         i = (i + 1) & (live_cap - 1), n++)
+        if (live_set[i] == p) { found = true; break; }
+    pthread_mutex_unlock(&live_lock);
+    return found;
+}
 bool nvn_live_take(void *p, const char *what, uint64_t guest) {
     if (!p) return false;
     bool found = false;
@@ -491,6 +501,7 @@ NVN(nvnTextureInitialize) {
     if (t->flags & 2)
         LOG("[nvn] video texture %p: %ux%u fmt %#x flags %#x target %u addr %llx stride %llu\n", t, t->width, t->height,
             t->format, t->flags, t->target, t->addr, t->stride);
+    nvn_live_add(t);
     SET_HOST(A(0), t);
     RET(1);
 }
@@ -512,7 +523,16 @@ static void texture_unregister(NvnTexture *t) {
 }
 NVN(nvnTextureFinalize) {
     NvnTexture *t = HOST(NvnTexture, A(0));
-    if (t) { texture_unregister(t); backend_texture_destroyed(t); free(t); }
+    // An NVNtexture is plain data on the Switch: a game may copy one and finalize the original while the copy is used on
+    // (Pikmin 3 Deluxe does, as it loads textures). Its texture stays then: a copy's pointer to it stays good. (TODO: free
+    // it once no copy is registered any more; 64-bit games' are freed as before.)
+    if (g_guest.a32) {
+        static _Atomic int kept;
+        if (t && (kept++ % 1000) == 0) LOG("[nvn] texture finalized, kept for its copies (%d so far)\n", kept);
+        SET_HOST(A(0), 0);
+        return;
+    }
+    if (t && nvn_live_take(t, "texture", A(0))) { texture_unregister(t); backend_texture_destroyed(t); free(t); }
     SET_HOST(A(0), 0);
 }
 NVN(nvnTextureSetDebugLabel) {
@@ -710,6 +730,14 @@ static void register_texture(Cpu *c) {
     if (id < 0 || id >= d->count) return;
     NvnTexEntry *e = &((NvnTexEntry *)d->entries)[id];
     e->tex = HOST(NvnTexture, A(2));
+    if (e->tex && !nvn_live_has(e->tex)) {  // (a texture the game didn't initialize here, or finalized: not registered)
+        static int nlog;
+        if (nlog++ < 20)
+            LOG("[nvn] RegisterTexture %d: %llx isn't a live texture (%p; from %llx)\n", id, (unsigned long long)A(2),
+                (void *)e->tex, (unsigned long long)c->x[30]);
+        e->tex = NULL;
+        return;
+    }
     if (e->tex) {  // (nvnTextureFinalize clears the entry)
         NvnTexture *t = e->tex;
         bool known = false;

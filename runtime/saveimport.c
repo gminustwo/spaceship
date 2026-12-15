@@ -7,9 +7,9 @@
 //    user id at 8, type at 0x20 (1 account, 3 device) - in its ExtraData1 / ExtraData0 beside (LibHac's directory
 //    saves), or else in the save index (bis/system/save/8000000000000000/0/imkvdb.arc: "IMKV", count at 8, then
 //    "IMEN" key-size value-size key value: the attribute, then the save id). Names: system/Profiles.json.
-// A Pikmin save: Application/pikmin1.dat (or pikmin2.dat), all three Ship's Logs in it. A folder the player picks is
-// checked for it. The game reads it from the save mount's root, user/<game>/save/save_0 (runtime/services/fs.c), as the
-// emulators keep it.
+// A Pikmin 3 Deluxe save: setting.sav and config.sav, with the story's files (0gen0.sav ...), the missions and the
+// rest beside them. A folder the player picks is checked for those. The game reads them from the save mount's root,
+// user/<game>/save/save_0 (runtime/services/fs.c), as the emulators keep them.
 #include "title.h"
 #include "saveimport.h"
 
@@ -257,11 +257,15 @@ static void find_ryujinx(const char *root, const char *name, FoundSave *out, int
 }
 
 // ---- the game's save files: a save file's dataNN.bin in dir
-static bool game_save_in(const char *dir) {  // (Application/pikmin1.dat, pikmin2.dat)
-    char p[1300];
-    snprintf(p, sizeof p, "%s/Application/%s.dat", dir, title_now()->marker);
-    struct stat st;
-    return stat(p, &st) == 0 && S_ISREG(st.st_mode);
+static bool game_save_in(const char *dir) {  // (setting.sav or config.sav)
+    static const char *const names[] = {"setting.sav", "config.sav"};
+    for (int i = 0; i < 2; i++) {
+        char p[1300];
+        snprintf(p, sizeof p, "%s/%s", dir, names[i]);
+        struct stat st;
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) return true;
+    }
+    return false;
 }
 
 static int newest_first(const void *a, const void *b) {

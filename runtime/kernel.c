@@ -1080,6 +1080,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         x[1] = v;
         break;
     }
+    // Flush Entire / Data Cache, FlushProcessDataCache: the CPU's caches are the host's own business (Pikmin 3 flushes
+    // what it hands the GPU and the audio renderer)
+    case 0x2A: case 0x2B: case 0x5F: x[0] = R_OK; break;
     case 0x2C: x[0] = phys_map(x[0], x[1], true); break;   // MapPhysicalMemory(addr, size)
     case 0x2D: x[0] = phys_map(x[0], x[1], false); break;  // UnmapPhysicalMemory(addr, size)
     case 0x34: x[0] = svc_wait_for_address(x[0], (uint32_t)x[1], (int32_t)x[2], (int64_t)x[3]); break;
@@ -1193,6 +1196,21 @@ static void dump_threads_(bool running_only) {
             const char *fl = loader_symbol_at(t->last_fn_lr, &o2);
             LOG("[hang]   last fn %llx %s+%llx (from %llx %s+%llx)\n", (unsigned long long)t->last_fn, fn ? fn : "?",
                 (unsigned long long)off, (unsigned long long)t->last_fn_lr, fl ? fl : "?", (unsigned long long)o2);
+        }
+        if (g_guest.a32) {  // (a 32-bit game: its own registers, and its frame chain - r11, [fp] the caller's, [fp + 4] lr)
+            uint64_t o2;
+            const char *ln = loader_symbol_at(GUEST_WINDOW + c->r[14], &o2);
+            LOG("[hang]   r0-r3 %x %x %x %x r4-r7 %x %x %x %x lr %x %s+%llx sp %x\n", c->r[0], c->r[1], c->r[2], c->r[3], c->r[4],
+                c->r[5], c->r[6], c->r[7], c->r[14], ln ? ln : "?", (unsigned long long)o2, c->r[13]);
+            uint32_t fp = c->r[11];
+            for (int i = 0; i < 16 && fp >= 0x200000 && !(fp & 3); i++) {
+                uint32_t ra = *(uint32_t *)(uintptr_t)(GUEST_WINDOW + fp + 4), next = *(uint32_t *)(uintptr_t)(GUEST_WINDOW + fp);
+                const char *n = loader_symbol_at(GUEST_WINDOW + ra, &o2);
+                LOG("[hang]     #%d %x %s+%llx\n", i, ra, n ? n : "?", (unsigned long long)o2);
+                if (next <= fp) break;
+                fp = next;
+            }
+            continue;
         }
         const char *ln = loader_symbol_at(c->x[30], &off);
         LOG("[hang]   pc %llx lr %llx %s+%llx sp %llx x0 %llx x1 %llx x2 %llx\n", (unsigned long long)c->pc,

@@ -803,6 +803,7 @@ static void effect_update(Effect *fx, const uint8_t *e) {
         memcpy(&count, d + 0x38, 4);
         memcpy(&send, d + 0x40, 8);
         memcpy(&ret, d + 0x50, 8);
+        send = g2h(send), ret = g2h(ret);  // (a 32-bit game's addresses: offsets into the window)
         if (send != fx->aux_send || ret != fx->aux_ret || count != fx->aux_count)
             LOG("[audren] aux on mix %d: %u channels, ring %u, send %llx return %llx%s\n", fx->mix_id, ch, count,
                 (unsigned long long)send, (unsigned long long)ret, send == ret ? " (the same buffer: a tap)" : "");
@@ -1336,6 +1337,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
     memcpy(&v->volume, p + 32, 4);
     memcpy(&v->wb_count, p + 60, 4);
     memcpy(&v->ds_addr, p + 72, 8);
+    v->ds_addr = g2h(v->ds_addr);
     memcpy(&v->mix_id, p + 88, 4);
     memcpy(&v->splitter_id, p + 92, 4);
     memcpy(v->chan_ids, p + 320, 24);
@@ -1375,6 +1377,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
             wb->eos = w[25];
             memcpy(&wb->loop_count, w + 28, 4);
             memcpy(&wb->ctx, w + 32, 8);
+            wb->ctx = g2h(wb->ctx);
             memcpy(&wb->loop_start, w + 48, 4);
             memcpy(&wb->loop_end, w + 52, 4);
             if ((r->revision >> 24) - '0' < 8) {  // WaveBuffer version 1: loop forever over [start, end)

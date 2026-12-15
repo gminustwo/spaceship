@@ -12,7 +12,6 @@
 
 #include "../title.h"
 #include "liftoff_ui.h"
-#include "../hle/hagi.h"
 #include "imgui.h"
 #include "option_rows.h"
 #include "theme.h"
@@ -500,7 +499,6 @@ extern "C" bool game_temporal_upscalers(void);  // runtime/hle/game.c: DLSS and 
 extern "C" void vk_shader_record_counts(int *programs, int *pipelines);  // runtime/nvn/vulkan/exec.c
 extern "C" int texmods_count(void);                                      // runtime/nvn/vulkan/texmods.c
 extern "C" const char *texmods_folder(void);
-extern "C" int pack_count(void);                                         // runtime/hle/gvk_pack.c
 extern "C" int vk_hdr_status(void);  // runtime/nvn/vulkan/hdr.c: 0 no HDR display, 1 available, 2 on now
 extern "C" const char *vk_api_status(void);  // runtime/nvn/vulkan/device.c: the graphics API in use
 extern "C" float vk_hdr_ui_nits(void);  // (the same: HUD brightness in nits)
@@ -514,20 +512,12 @@ static void tab_display(void) {
     float scale = ImGui::GetFontSize() / 34;
     opt_begin("##video", scale);
     opt_section("Display");
-    {   // (runtime/hle/game.c widescreen_allowed; runtime/hle/gvk_wide.c)
+    {   // (runtime/hle/game.c widescreen_allowed)
         const char *aspects[] = {"Unlocked", "Original 16:9"};
         opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
                    "Unlocked: a window wider than 16:9 - an ultrawide screen, 21:9 or 32:9 - shows more of the world "
                    "to the sides instead of black bars. The HUD, menus and text keep their shape in the middle 16:9. "
                    "Original 16:9: the game's own framing, with bars.");
-    }
-    if (!NVN_GAME) {  // (runtime/hle/wide_hud.c)
-        const char *places[] = {"Screen edges", "21:9", "Middle 16:9"};
-        opt_choice("HUD position", &g_settings.hud, places, 3, HUD_EDGES,
-                   "On a screen wider than 16:9: where the HUD's side pieces go - the captains and sprays on the left, the "
-                   "Pikmin counters, the day and the treasure sensor on the right. Screen edges: out to the sides of the "
-                   "screen. 21:9: as far as a 21:9 screen's edges - on a 32:9 screen, nearer the middle. Middle 16:9: "
-                   "where the game puts them.");
     }
     if (PRIME_OPTIONS) {  // (Prime's HUD, pause screen and crosshair hooks)
         {   // (runtime/nvn/vulkan/exec.c hud_side)
@@ -561,20 +551,8 @@ static void tab_display(void) {
                "GAME the game's world update, RENDER the game's drawing and Liftoff's translation of it (the "
                "CPU), GPU the graphics card's work. The largest is what holds the frame rate back - a frame at 60 "
                "fps has 16.7 ms.");
-    {   // (runtime/hle/gvk_frames.c)
-        static const char *const rates[] = {"30 (original)", "60", "90", "120", "144"};
-        static const int fps[] = {30, 60, 90, 120, 144};
-        int i = 0;
-        for (int k = 0; k < 5; k++) if (g_settings.frame_rate == fps[k]) i = k;
-        if (opt_choice("Frame rate", &i, rates, 5, 1,
-                       "30: only the frames the game draws itself.\n\n60, 90, 120, 144: the pictures in between as well - "
-                       "the camera, the Pikmin and everything else move that much more smoothly, on a display that fast. "
-                       "The game itself goes on exactly as it was made: nothing in it runs faster or plays differently. "
-                       "What you see is up to a thirtieth of a second later than at 30. Applies at once.", false))
-            g_settings.frame_rate = fps[i];
-    }
     // (runtime/nvn/vulkan/device.c present_mode; the swapchain is remade on a change)
-    {   // (runtime/hle/gvk_world.c, present_hdr.frag; runtime/nvn/vulkan/hdr.c)
+    {   // (runtime/nvn/vulkan/hdr.c)
                           // isn't patched yet, so HDR would show the ordinary picture)
         opt_section("HDR");
         {   // (runtime/nvn/vulkan/hdr.c; device.c makes the swapchain again on a change)
@@ -663,27 +641,6 @@ static void tab_display(void) {
         if (opt_choice("Internal resolution", &ri, res, NRES, RES_MATCH_AT, d, false)) {
             if (ri < 5) g_settings.res_mode = res_mode[ri];
             else g_settings.res_mode = RES_FIXED, g_settings.res_lines = g_res_lines[ri - 5];
-        }
-    }
-    if (!NVN_GAME) {  // (runtime/hle/hagi.c: live)
-        const char *names[HAGI_RES + 1] = {"Match display"};
-        int ri = 0;
-        for (int i = 0; i < HAGI_RES; i++) {
-            names[i + 1] = g_hagi_names[i];
-            if (g_settings.res_mode == RES_FIXED && g_settings.res_lines == g_hagi_lines[i]) ri = i + 1;
-        }
-        char d[600];
-        snprintf(d, sizeof d, "How sharp the game is drawn. Match display: as sharp as your screen shows (a 4K screen: 4K). "
-                              "1080p: the Switch's own on a TV. 1440p to 8K: that size whatever the window - more than "
-                              "the screen has is scaled down, for smoother edges.\n\nApplies at once; 5K and 8K from "
-                              "the game's next start.");
-        if (hagi_drawing()) {
-            size_t n = strlen(d);
-            snprintf(d + n, sizeof d - n, "\n\nThe game draws at %u x %u.", rt_hagi_width(), rt_hagi_height());
-        }
-        if (opt_choice("Internal resolution", &ri, names, HAGI_RES + 1, 0, d, false)) {
-            g_settings.res_mode = ri ? RES_FIXED : RES_MATCH;
-            if (ri) g_settings.res_lines = g_hagi_lines[ri - 1];
         }
     }
     if (NVN_GAME) opt_toggle("Fine lighting", &g_settings.fine_lighting, true,
@@ -959,14 +916,6 @@ static void cheat_files_section(void);
 static void tab_cheats_pikmin(void) {
     opt_begin("##cheats", ImGui::GetFontSize() / 34);
     opt_section("Cheats");
-    if (opt_toggle("Captains take no damage", &g_settings.cheat_inf_hp, false,
-                   "Olimar, Louie and the President can be bitten, burned, shocked and stepped on without losing any health. "
-                   "Pikmin still can be hurt."))
-        settings_save();
-    if (opt_toggle("Stop the clock", &g_settings.cheat_stop_day, false,
-                   "The sun stays where it is: the day doesn't end while this is on. Turn it off again to let the day go on "
-                   "(or go back to orbit from the pause menu)."))
-        settings_save();
     cheat_files_section();
     opt_end();
 }
@@ -1224,25 +1173,6 @@ static void tab_mods(void) {
     if (move_from >= 0) { mods_move(move_from, move_to); settings_save(); }
     if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in Liftoff's folder: where mods go."))
         open_mods_folder();
-    if (!NVN_GAME) {  // (runtime/hle/gvk_pack.c)
-        opt_section("Texture packs");
-        char d[1100];
-        snprintf(d, sizeof d,
-                 "Draws the pictures of a texture pack in place of the game's own. Packs made for the GameCube and Wii games in "
-                 "Dolphin work here: put the pack's folder in the mods folder as it is. PNG and DDS files, named as Dolphin names "
-                 "them (tex1_...).\n\nFrom the game's next start. Found: %d picture%s.", pack_count(), pack_count() == 1 ? "" : "s");
-        if (opt_toggle("Use texture packs", &g_settings.texture_mods, true, d)) settings_save();
-        if (opt_toggle("Load texture packs ahead", &g_settings.texture_prefetch, false,
-                       "Loads the whole pack as the game starts, so no picture changes while you look at it. Takes as much graphics "
-                       "memory as the pack is big. Off: each picture is loaded when it's first needed.\n\nFrom the game's next start."))
-            settings_save();
-        if (opt_toggle("Dump textures", &g_settings.dump_textures, false,
-                       "For making texture packs: each picture the game draws, as you play, is saved as a PNG under the name a pack "
-                       "gives it, in Liftoff's dump folder.\n\nFrom the game's next start."))
-            settings_save();
-        opt_end();
-        return;
-    }
     opt_section("Texture mods");
     {   // (runtime/nvn/vulkan/texmods.c)
         char d[1100];

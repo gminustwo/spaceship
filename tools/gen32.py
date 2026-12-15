@@ -256,6 +256,15 @@ class Module:
             elif k == 'op' and i.pcrel and isinstance(i.code, str):
                 m = re.match(r'(r\d+|sp|lr) = (0x[0-9a-f]+)u \+ (0x[0-9a-f]+)u;$', i.code)  # add rX, pc, #imm: a code address?
                 if m: refs.add(((int(m.group(2), 16) + int(m.group(3), 16)) & 0xFFFFFFFF))
+                m = re.match(r'(r\d+|lr) = (0x[0-9a-f]+)u \+ (r\d+|lr);$', i.code)  # add rX, pc, rY: rY a literal's offset?
+                if m:
+                    ry = {'lr': 14}.get(m.group(3)) or int(m.group(3)[1:])
+                    for b in range(a - 4, max(self.lo, a - 40), -4):  # (ldr rY, [pc, #k] a few instructions before)
+                        w = self.word(b)
+                        if w & 0x0F7F0000 == 0x051F0000 and (w >> 12) & 15 == ry:
+                            v = self.lit_value((b + 8 + ((w & 0xFFF) if w >> 23 & 1 else -(w & 0xFFF))) & 0xFFFFFFFF, 4)
+                            if v is not None: refs.add((int(m.group(2), 16) + v) & 0xFFFFFFFF)
+                            break
             if fall:
                 if nxt in entries and nxt != entry: ext.add(nxt)
                 else: todo.append(nxt)
@@ -459,6 +468,26 @@ def main():
             for e in list(found):
                 if found[e][0] & todo: found.pop(e)
             todo |= set(entries) - set(found)
+    # Code nothing reached that starts as a function does (push {..., lr} right after a return or a jump): the linker
+    # merges neighbouring functions' identical unwind entries, so some functions have none of their own
+    for rnd in range(8):
+        covered = set().union(*(r[0] for r in found.values())) | m.data
+        new = set()
+        for idx in range(len(m.words)):
+            a = m.lo + 4 * idx
+            w = m.words[idx]
+            if a in covered or a in entries or w & 0xFFFF4000 != 0xE92D4000: continue  # (push {..., lr}, always)
+            prev = m.lift(a - 4) if a - 4 >= m.lo else None
+            if prev is None or (a - 4) in m.data or (prev.kind in ('b', 'ret', 'bx', 'jt', 'trap') and prev.cond == 14) \
+                    or (a - 4) not in covered:
+                new.add(a)
+        new = {a for a in new if m.lift(a).kind == 'op'}
+        if not new: break
+        entries |= new
+        for e in sorted(new): found[e] = m.explore(e, entries, noret)
+        for e in list(found):  # (a function that ran into one of them: it ends there now)
+            if found[e][0] & new and e not in new: found[e] = m.explore(e, entries, noret)
+        print(f'{args.name}: {len(new)} more functions by their prologue', file=sys.stderr)
     while True:  # functions that can't return (they end in calls of those that can't, traps or endless loops)
         more = set()
         for e, (seen, ext, tables, calls, refs) in found.items():

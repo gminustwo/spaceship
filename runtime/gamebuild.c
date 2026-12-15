@@ -102,10 +102,10 @@ static void args_free(Args *a) {
 
 // ------------------------------------------------------------------ the tools
 typedef struct {
-    char gen[1100], gen_script[1100];  // generator: liftoffgen, or (source checkout) the venv's python + tools/gen.py
+    char gen[1100], gen_script[1100];  // generator: liftoffgen, or (source checkout) the venv's python + tools/gen32.py
     char cc[1100];                     // compiler: zig (as `zig cc`), or LARECOMP_CC / clang
     bool zig;
-    char inc[1100], entry[1100], hle[1100];  // headers the game code includes, tools/gamelib_entry.c, HLE names
+    char inc[1100], entry[1100], hle[1100];  // headers the game code includes, tools/gamelib_entry.c, cpu32.h (there too)
 #ifdef _WIN32
     char implib[1100];  // the .exe's import library (the runtime functions the game code calls)
     char zig_rt[1100];  // the release's zig: its runtime built ahead of time (zig/rt, tools/zig_slim.sh), "" = none
@@ -123,7 +123,7 @@ static bool find_tools(Tools *t) {
     if (e && *e) snprintf(t->gen, sizeof t->gen, "%s", e);
     else if (!rt_resource("liftoffgen" SEP "liftoffgen" PLAT_EXE_SUFFIX, NULL, t->gen, sizeof t->gen) &&
              !(rt_resource(NULL, "tools/" PLAT_VENV_PYTHON, t->gen, sizeof t->gen) &&
-               rt_resource(NULL, "tools/gen.py", t->gen_script, sizeof t->gen_script)))
+               rt_resource(NULL, "tools/gen32.py", t->gen_script, sizeof t->gen_script)))
         return false;
     e = getenv("LARECOMP_CC");
     if (e && *e) snprintf(t->cc, sizeof t->cc, "%s", e);
@@ -134,7 +134,7 @@ static bool find_tools(Tools *t) {
     else return false;
     if (!rt_resource("gamelib-src" SEP "cpu.h", "runtime/cpu.h", t->inc, sizeof t->inc) ||
         !rt_resource("gamelib-src" SEP "gamelib_entry.c", "tools/gamelib_entry.c", t->entry, sizeof t->entry) ||
-        !rt_resource("gamelib-src" SEP "hle_symbols.txt", "runtime/hle/hle_symbols.txt", t->hle, sizeof t->hle))
+        !rt_resource("gamelib-src" SEP "cpu32.h", "runtime/cpu32.h", t->hle, sizeof t->hle))
         return false;
     char *s = strrchr(t->inc, '/'), *b = strrchr(t->inc, '\\');
     if (b > s) s = b;
@@ -365,7 +365,8 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
     for (int i = 0; i < GAME_NMODULES && ok; i++) {
         Gen *g = &gens[i];
         g->name = mods[i].name;
-        snprintf(base[i], sizeof base[i], "0x%llx", (unsigned long long)mods[i].base);
+        // (a 32-bit game's guest address: the offset into the window - tools/gen32.py)
+        snprintf(base[i], sizeof base[i], "0x%llx", (unsigned long long)(mods[i].base - (g_guest.a32 ? GUEST_WINDOW : 0)));
         g->exit = -1;
         snprintf(g->log, sizeof g->log, "%s" SEP "gen_%s.log", work, g->name);
         snprintf(g->out, sizeof g->out, "%s" SEP "%s", work, g->name);
@@ -378,7 +379,6 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         add(&a, nso);
         add(&a, base[i]);
         add(&a, g->out);
-        if (!strcmp(g->name, "sdk")) { add(&a, "--hle"); add(&a, t.hle); }
         g->p = spawn(a.v, g->log);
         args_free(&a);
         if (!g->p) { snprintf(why, why_size, "the game code builder didn't start"); ok = false; }
