@@ -121,6 +121,15 @@ static void game_ff_frame(void) {
 // waits for the frame's deadline the same way (runtime/hle/gvk.c vkQueuePresentKHR). A frame later than a few periods
 // starts the schedule over instead of rushing to catch up. The present is also the game's one known per-frame point:
 // the mods' Atmosphere cheats run there (runtime/hle/atmocheats.c).
+static uint64_t g_pace_next;  // (the next frame's deadline)
+// When the next game_pace_present will let the frame go (plat_now_ns's clock): runtime/nvn/vulkan/frames.c places the
+// pictures between frames after it
+uint64_t game_pace_upcoming(int interval) {
+    uint64_t vsyncs = (uint64_t)(1e9 * (interval > 0 ? interval : 1) / 60), period = vsyncs;
+    if (g_game_turbo) period = g_game_turbo >= FF_UNPACED ? 0 : vsyncs / (uint64_t)g_game_turbo;
+    uint64_t now = plat_now_ns();
+    return !g_pace_next || now > g_pace_next + 4 * period ? now : g_pace_next;
+}
 void game_pace_present(int interval) {
     static int once;
     game_ff_frame();
@@ -138,17 +147,16 @@ void game_pace_present(int interval) {
         extern uint64_t renderer_present_count(void);
         memscan_frame(renderer_present_count());
     }
-    static uint64_t next;
     int ff = g_game_turbo;
     uint64_t vsyncs = (uint64_t)(1e9 * (interval > 0 ? interval : 1) / 60), period = vsyncs;
     if (ff) period = ff >= FF_UNPACED ? 0 : vsyncs / (uint64_t)ff;
     uint64_t now = plat_now_ns();
-    if (!next || now > next + 4 * period) next = now;
-    else plat_sleep_until_ns(next);
+    if (!g_pace_next || now > g_pace_next + 4 * period) g_pace_next = now;
+    else plat_sleep_until_ns(g_pace_next);
     // (idle, not work: the frame pacing's busy time - runtime/nvn/vulkan/exec.c vk_pace_frame - leaves it out)
     extern __thread uint64_t g_blocked_ns;
     g_blocked_ns += plat_now_ns() - now;
-    next += period;
+    g_pace_next += period;
     g_ticks_total++;
     g_sim_ns += vsyncs;
 }

@@ -1069,7 +1069,11 @@ void backend_present_crop(const int crop[4]) { memcpy(g_present_crop, crop, size
 void backend_present(NvnTexture *t);
 void backend_present_window(NvnTexture *t);  // its picture in the window
 void backend_game_frame(NvnTexture *t);      // what goes by the game's frames: test scripts, captures
+void vk_render_lock(void);  // (exec.c: the game's thread and frames.c's presenter both draw and present)
+void vk_render_unlock(void);
 void backend_represent(void) {
+    extern bool frames_presenting(void);  // (frames.c's presenter shows the pictures now)
+    if (frames_presenting()) { SDL_Delay(16); return; }
     if (g_last_presented) backend_present(g_last_presented);
     else SDL_Delay(16);
 }
@@ -1079,10 +1083,23 @@ void backend_present(NvnTexture *t) {
     backend_game_frame(t);
 }
 
+static void present_window_b(NvnTexture *t, TexBackend *b);
 // (apart from the rest for runtime/hle/gvk_frames.c, which shows more pictures than the game's, from a thread of its own)
 void backend_present_window(NvnTexture *t) {
+    vk_render_lock();
     g_last_presented = t;
-    TexBackend *b = vk_tex(t, true);
+    present_window_b(t, vk_tex(t, true));
+    vk_render_unlock();
+}
+// A picture of its own sized as the game's window texture (frames.c's in-between pictures, 90 fps and up)
+void backend_present_image(NvnTexture *sizes, TexBackend *b) {
+    vk_render_lock();
+    present_window_b(sizes, b);
+    vk_render_unlock();
+}
+// The window texture the game presents, as the one shown last (frames.c: its presenter shows the pictures)
+void backend_set_presented(NvnTexture *t) { g_last_presented = t; }
+static void present_window_b(NvnTexture *t, TexBackend *b) {
     b->presented = true;
     vk_end_pass();
     texmods_dump_frame();  // (no pass open here)
@@ -1213,7 +1230,13 @@ void backend_present_window(NvnTexture *t) {
     }
 }
 
+static void backend_game_frame_(NvnTexture *t);
 void backend_game_frame(NvnTexture *t) {
+    vk_render_lock();
+    backend_game_frame_(t);
+    vk_render_unlock();
+}
+static void backend_game_frame_(NvnTexture *t) {
     TexBackend *b = vk_tex(t, true);
     total_frames++;
     extern void vk_pace_frame(void);

@@ -646,7 +646,25 @@ void vk_submit_extra(VkSemaphore wait, VkSemaphore signal, VkCommandBuffer extra
     vk_collect_dead();
 }
 
-void renderer_submit(void) { vk_submit_extra(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE); }
+// The renderer's lock: the game's thread runs its command lists and presents through the renderer's command buffer, and
+// so does frames.c's presenter thread with the pictures between the game's frames (90 fps and up). Held by both;
+// recursive (a list's flush, a present inside the game's present).
+static pthread_mutex_t g_render_mu;
+static pthread_once_t g_render_once = PTHREAD_ONCE_INIT;
+static void render_mu_init(void) {
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_render_mu, &a);
+}
+void vk_render_lock(void) { pthread_once(&g_render_once, render_mu_init); pthread_mutex_lock(&g_render_mu); }
+void vk_render_unlock(void) { pthread_mutex_unlock(&g_render_mu); }
+
+void renderer_submit(void) {
+    vk_render_lock();
+    vk_submit_extra(VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE);
+    vk_render_unlock();
+}
 
 void renderer_flush(void) {
     renderer_submit();
@@ -3964,9 +3982,10 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     // ranges paired wrongly at times, a HUD piece's icon blacked out in the picture between, and the HUD hardly moves)
     if (g_frames_replay) {
         static uint8_t lerped[0x10000];
-        static float w = -1;  // (test) LARECOMP_FRAMES_W=<weight of this frame's against two frames before's>
-        if (w < 0) w = getenv("LARECOMP_FRAMES_W") ? (float)atof(getenv("LARECOMP_FRAMES_W")) : 0.75f;
-        if (frames_cbuf_lerp(r.addr, size, w, st.ds[0] && st.rt.depth, lerped))
+        extern float g_frames_w;  // (frames.c: the weight of this frame's against two frames before's)
+        static float wtest = -1;  // (test) LARECOMP_FRAMES_W=<that weight>, whatever frames.c asks
+        if (wtest < 0) wtest = getenv("LARECOMP_FRAMES_W") ? (float)atof(getenv("LARECOMP_FRAMES_W")) : 0;
+        if (frames_cbuf_lerp(r.addr, size, wtest > 0 ? wtest : g_frames_w, st.ds[0] && st.rt.depth, lerped))
             return ubo_span(vk_transient_copy(lerped, size, 256), size);
     } else {
         frames_cbuf(r.addr, size);
@@ -8963,10 +8982,83 @@ void vk_hold_image(NvnTexture *t, bool back) {
     else vkCmdCopyImage(cb, c->image, VK_IMAGE_LAYOUT_GENERAL, hold.image, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
     vk_full_barrier(cb);
 }
+// Pictures between the game's frames, each in an image of its own until the presenter thread has shown it (frames.c,
+// 90 fps and up): the window texture's picture copied in (vk_pic_capture), shown sized as the game's window
+// (vk_pic_show), let go when shown as often as it was queued (refs), put back into the window (vk_pic_restore)
+typedef struct { TexBackend back; int refs; } Pic;
+#define NPIC 16
+static Pic g_pic[NPIC];
+static pthread_mutex_t g_pic_mu = PTHREAD_MUTEX_INITIALIZER;
+static void pic_copy(TexBackend *from, TexBackend *to) {
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    VkImageCopy cp = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                      .extent = {from->width, from->height, 1}};
+    vkCmdCopyImage(cb, from->image, VK_IMAGE_LAYOUT_GENERAL, to->image, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+    vk_full_barrier(cb);
+}
+// (under the renderer's lock; -1: none free - never waited for, the presenter needs the lock to let one go)
+int vk_pic_capture(NvnTexture *t) {
+    TexBackend *c = t ? vk_tex(t, true) : NULL;
+    if (!c || !c->image) return -1;
+    int got = -1;
+    pthread_mutex_lock(&g_pic_mu);
+    for (int i = 0; i < NPIC && got < 0; i++) if (!g_pic[i].refs) got = i;
+    if (got >= 0) g_pic[got].refs = 1;
+    pthread_mutex_unlock(&g_pic_mu);
+    if (got < 0) return -1;
+    TexBackend *d = &g_pic[got].back;
+    if (d->image && (d->width != c->width || d->height != c->height || d->format != c->format)) {
+        vk_views_forget(d);
+        vk_defer_image(d->image, d->mem);
+        d->image = VK_NULL_HANDLE, d->mem = VK_NULL_HANDLE;
+    }
+    vk_end_pass();
+    if (!d->image) {
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = c->format,
+                                .extent = {c->width, c->height, 1}, .mipLevels = 1, .arrayLayers = 1,
+                                .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &d->image, &d->mem, NULL));
+        d->format = c->format, d->width = c->width, d->height = c->height, d->depth = 1, d->layers = 1;
+        d->levels = 1, d->samples = 1, d->aspect = VK_IMAGE_ASPECT_COLOR_BIT, d->base_type = VK_IMAGE_VIEW_TYPE_2D;
+        vk_image_init_layout(vk_cmd(), d->image, d->aspect);
+    }
+    pic_copy(c, d);
+    return got;
+}
+void vk_pic_ref(int slot) {
+    pthread_mutex_lock(&g_pic_mu);
+    if (slot >= 0 && slot < NPIC) g_pic[slot].refs++;
+    pthread_mutex_unlock(&g_pic_mu);
+}
+void vk_pic_release(int slot) {
+    pthread_mutex_lock(&g_pic_mu);
+    if (slot >= 0 && slot < NPIC && g_pic[slot].refs > 0) g_pic[slot].refs--;
+    pthread_mutex_unlock(&g_pic_mu);
+}
+void vk_pic_restore(int slot, NvnTexture *t) {  // (under the renderer's lock)
+    TexBackend *c = t ? vk_tex(t, true) : NULL;
+    if (!c || !c->image || slot < 0 || slot >= NPIC || !g_pic[slot].back.image || g_pic[slot].back.width != c->width) return;
+    vk_end_pass();
+    pic_copy(&g_pic[slot].back, c);
+}
+void vk_pic_show(int slot, NvnTexture *sizes) {
+    extern void backend_present_image(NvnTexture *sizes, TexBackend *b);  // (device.c)
+    if (slot < 0 || slot >= NPIC || !g_pic[slot].back.image) return;
+    backend_present_image(sizes, &g_pic[slot].back);
+}
 // The command lists executed since the last present, in order (in-between frames: runtime/nvn/vulkan/frames.c)
 uint64_t g_frame_lists[4096];
 int g_frame_nlists;
+static void backend_execute_(uint64_t handle);
 void backend_execute(uint64_t handle) {
+    vk_render_lock();
+    backend_execute_(handle);
+    vk_render_unlock();
+}
+static void backend_execute_(uint64_t handle) {
     if (!g_frames_replay && g_frame_nlists < 4096) g_frame_lists[g_frame_nlists++] = handle;
     gmem_grow();  // (macOS: the heap window grown before this list records anything)
     gmem_pieces_sync();  // (a dma-buf window binding only pools' pieces: the pieces of pools made since, bound)
