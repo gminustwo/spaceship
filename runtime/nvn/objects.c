@@ -178,8 +178,10 @@ NVN(nvnQueueSubmitCommands) {
     const uint64_t *handles = AP(2);
     for (int i = 0; i < n; i++) backend_execute(handles[i]);
 }
-NVN(nvnQueueFlush) { (void)c; }
-NVN(nvnQueueFinish) { (void)c; renderer_sync(); }
+void renderer_submit(void);
+bool renderer_batched(void);
+NVN(nvnQueueFlush) { (void)c; if (renderer_batched()) renderer_submit(); }
+NVN(nvnQueueFinish) { (void)c; if (renderer_batched()) renderer_submit(); renderer_sync(); }
 
 static NvnSync *sync_of(uint64_t guest) {
     NvnSync *s = HOST(NvnSync, guest);
@@ -188,7 +190,12 @@ static NvnSync *sync_of(uint64_t guest) {
 }
 uint64_t renderer_fence_seq(void);
 void renderer_wait_seq(uint64_t seq);
-NVN(nvnQueueFenceSync) { NvnSync *s = sync_of(A(1)); s->signaled = 1; s->seq = renderer_fence_seq(); }
+NVN(nvnQueueFenceSync) {
+    if (renderer_batched()) renderer_submit();  // (what it fences goes to the GPU now: its wait can then come)
+    NvnSync *s = sync_of(A(1));
+    s->signaled = 1;
+    s->seq = renderer_fence_seq();
+}
 void nvn_sync_set_seq(uint64_t guest, uint64_t seq) { NvnSync *s = sync_of(guest); s->signaled = 1; s->seq = seq; }
 NVN(nvnQueueWaitSync) { RET(1); }
 

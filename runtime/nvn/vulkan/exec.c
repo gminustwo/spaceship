@@ -8794,6 +8794,7 @@ static void exec_list(uint64_t handle, int depth) {
     }
 }
 
+bool renderer_batched(void);
 void backend_execute(uint64_t handle) {
     gmem_grow();  // (macOS: the heap window grown before this list records anything)
     gmem_pieces_sync();  // (a dma-buf window binding only pools' pieces: the pieces of pools made since, bound)
@@ -8804,5 +8805,17 @@ void backend_execute(uint64_t handle) {
     static int sync_submit = -1;
     if (sync_submit < 0) sync_submit = getenv("LARECOMP_SYNC_SUBMIT") ? 1 : 0;
     if (sync_submit) renderer_flush();
-    else renderer_submit();
+    else if (!renderer_batched()) renderer_submit();
+}
+
+// Pikmin 3 Deluxe submits each of its jobs' command buffers on its own, ~900 a frame: one Vulkan submission each took
+// most of the frame. With batching (32-bit games; LARECOMP_SUBMIT_BATCH=0/1 to choose) a submission goes to the GPU where
+// NVN's own would: at a flush, a fence, a finish or a present (runtime/nvn/objects.c).
+bool renderer_batched(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("LARECOMP_SUBMIT_BATCH");
+        on = e ? atoi(e) != 0 : g_guest.a32;
+    }
+    return on;
 }
