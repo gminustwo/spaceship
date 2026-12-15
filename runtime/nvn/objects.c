@@ -1011,7 +1011,9 @@ NVN(nvnQueuePresentTexture) {
     NvnWindow *w = HOST(NvnWindow, A(1));
     int i = (int)A(2);
     extern void game_pace_present(int interval);  // runtime/hle/game.c: the frame's vsync deadline
-    game_pace_present(w->interval);
+    static int force = -1;  // (test) LARECOMP_PRESENT_INTERVAL=<n>: the pacing as if the game had asked for n
+    if (force < 0) force = getenv("LARECOMP_PRESENT_INTERVAL") ? atoi(getenv("LARECOMP_PRESENT_INTERVAL")) : 0;
+    game_pace_present(force ? force : w->interval);
     extern void backend_present_crop(const int crop[4]);  // (vulkan/device.c: the part of the texture the game shows)
     backend_present_crop(w->crop);
     if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
