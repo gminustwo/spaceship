@@ -131,8 +131,21 @@ VsSim *maxwell_vsim_build(const uint8_t *blob, size_t max_size) {
     if (!pos || !s->nops || s->ops[s->nops - 1].kind != V_EXIT) goto refuse;
     return s;
 refuse:
-    if (getenv("LARECOMP_LOG_VSIM"))  // (test) which instruction a vertex shader's CPU run stops at
+    if (getenv("LARECOMP_LOG_VSIM")) {  // (test) which instruction a vertex shader's CPU run stops at
         fprintf(stderr, "[vsim] refused at instruction %zu: %016llx%s\n", at, (unsigned long long)last, pos ? "" : " (no position written)");
+        static int dumped;  // (and the first few shaders refused, whole: build/vsim_<n>.txt, a word a line)
+        char path[64];
+        snprintf(path, sizeof path, "build/vsim_%d.txt", dumped);
+        FILE *f = dumped < 12 ? fopen(path, "w") : NULL;
+        if (f) {
+            dumped++;
+            for (size_t i = 0; i < n; i++) {
+                fprintf(f, "%zu %016llx\n", i, (unsigned long long)code[i]);
+                if (i % 4 && (code[i] & 0xfff0000000000000ull) == 0xe300000000000000ull) break;  // (EXIT)
+            }
+            fclose(f);
+        }
+    }
     free(s);
     return NULL;
 }

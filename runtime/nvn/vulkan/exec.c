@@ -5873,8 +5873,10 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     if (g_debug_frame && r->x[2] <= 6)
         LOG("[draw]   wide: a quad onto the presented image: %d textures, blend %d, viewport %.0f %.0f %.0f %.0f\n", ntex,
             (int)(st.color_state[0] & 1), st.viewport[0][0], st.viewport[0][1], st.viewport[0][2], st.viewport[0][3]);
-    if (ntex == 1 && r->x[2] <= 6 && !(st.color_state[0] & 1) && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
-        st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height) {
+    // (Pikmin 3 Deluxe's copy blends - an opaque layer over the window's image, all the same - and only some frames'
+    // copies didn't: its menus were boxed or stretched by when the first of those came)
+    if (ntex == 1 && r->x[2] <= 6 && (!(st.color_state[0] & 1) || g_guest.a32) && st.viewport[0][0] == 0 &&
+        st.viewport[0][1] == 0 && st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height) {
         NvnTexture *t = shader_texture_object(1, &pr->fi->tex[0]);
         TexBackend *tb = t ? (TexBackend *)t->backend : NULL;
         if (tb && tb->scalable && !tb->presented && t->width == rt->width && t->height == rt->height) {
