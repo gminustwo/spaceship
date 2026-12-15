@@ -5812,14 +5812,27 @@ static int g_ui_kind;
 static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     g_ui_kind = 0;
     if (!(fabsf(pass_sx - pass_sy) > 0.01f * pass_sy && st.rt.ncolor && st.rt.color[0] &&
-          renderer_texture_presented(st.rt.color[0])))
+          renderer_texture_presented(st.rt.color[0]))) {
+        if (g_debug_frame && fabsf(pass_sx - pass_sy) > 0.01f * pass_sy)
+            LOG("[draw]   wide: not a presented image's (target %s %ux%u)\n", st.rt.ncolor && st.rt.color[0] ? "not presented" : "none",
+                st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->width : 0, st.rt.ncolor && st.rt.color[0] ? st.rt.color[0]->height : 0);
         return false;
+    }
     // The game draws its 2D in the window's shape itself (Origami King: runtime/hle/game.c rt_ortho_x widens its 2D
     // cameras' projections to the window's): nothing to box - it fills the window in the right proportions. (What
     // the draw is, g_ui_kind, still counts: a menu's - draw_ menu_clip.)
     extern double game_ui_widened(void);
     bool wide_ui = game_ui_widened() > 1.0 && pass_sx > pass_sy;
     if (pause_fill()) return false;
+    // Pikmin 3 Deluxe draws its 3D (widened by its camera: runtime/hle/p3wide.c) and its menus into one layer; the
+    // 3D tests depth, the menus (nw::lyt) never do: depth-tested draws fill the window
+    if (g_guest.a32 && st.rt.depth && st.ds[0]) {
+        if (g_debug_frame) LOG("[draw]   wide: 3D (depth-tested): fills\n");
+        return false;
+    }
+    // (and its screen effects drawn without a texture: the haze over play, a 576-vertex mesh over the 16:9 screen -
+    // boxed, the middle of a 32:9 window came out paler than its sides)
+    if (g_guest.a32 && g_cur_fs_hash == 0x7902467a6de88666ull) return false;
     {   // (test) LARECOMP_FILL_FSHASH=<hash>,...: these draws fill the window, as the scene does
         static uint64_t fill[16];
         static int nfill = -1;
@@ -5857,6 +5870,9 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     // draws its HUD, menus and text into such a layer (1920x1080, over a copy of the scene) and brings it onto the
     // image it presents with one triangle. The layer counts as presented from then on (as a texture copy's source
     // does, copy_texture), so the UI drawn into it is boxed and the scene copied in fills the window.
+    if (g_debug_frame && r->x[2] <= 6)
+        LOG("[draw]   wide: a quad onto the presented image: %d textures, blend %d, viewport %.0f %.0f %.0f %.0f\n", ntex,
+            (int)(st.color_state[0] & 1), st.viewport[0][0], st.viewport[0][1], st.viewport[0][2], st.viewport[0][3]);
     if (ntex == 1 && r->x[2] <= 6 && !(st.color_state[0] & 1) && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
         st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height) {
         NvnTexture *t = shader_texture_object(1, &pr->fi->tex[0]);
@@ -5873,6 +5889,9 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
         if (t) renderer_texture_scale(t, &sx, &sy);
         bool scaled = sx != 1 || sy != 1;
         if (i == 0) tex0_scaled = scaled;
+        // (Pikmin 3 Deluxe: its screen effects - depth of field, haze, glow - read the scene's smaller copies; its
+        // menus read only their own pictures: a draw reading any of the game's targets is the scene's, filling)
+        if (scaled && g_guest.a32) reads_scene = true;
         if (scaled && t->width == rt->width && t->height == rt->height) {
             TexBackend *tb = (TexBackend *)t->backend;
             if (tb && !tb->ui_layer && !tb->presented && r->x[2] > 6) {
@@ -5947,6 +5966,14 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
         return false;
     }
     g_ui_kind = composite ? 0 : 2;
+    if (g_debug_frame) {
+        float ex0 = 0, ex1 = 0, ey0 = 0, ey1 = 0;
+        bool ext = ui_extent(pr, r, indexed, &ex0, &ex1, &ey0, &ey1);
+        LOG("[draw]   wide: %s (reads the scene %d, fade %d, fill %d, the game's own wide UI %d; %llu vertices, depth %d, "
+            "extent %s %.0f..%.0f x %.0f..%.0f)\n",
+            composite ? "a composite: fills" : wide_ui ? "drawn wide by the game" : "boxed", reads_scene, fade_fill,
+            fullscreen_fill, wide_ui, (unsigned long long)r->x[2], (int)st.ds[0], ext ? "" : "unknown", ex0, ex1, ey0, ey1);
+    }
     return !composite && !wide_ui;
 }
 
