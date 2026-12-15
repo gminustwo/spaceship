@@ -5873,8 +5873,10 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     if (g_debug_frame && r->x[2] <= 6)
         LOG("[draw]   wide: a quad onto the presented image: %d textures, blend %d, viewport %.0f %.0f %.0f %.0f\n", ntex,
             (int)(st.color_state[0] & 1), st.viewport[0][0], st.viewport[0][1], st.viewport[0][2], st.viewport[0][3]);
-    if (ntex == 1 && r->x[2] <= 6 && !(st.color_state[0] & 1) && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
-        st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height) {
+    // (Pikmin 3 Deluxe's copy blends - an opaque layer over the window's image, all the same - and only some frames'
+    // copies didn't: its menus were boxed or stretched by when the first of those came)
+    if (ntex == 1 && r->x[2] <= 6 && (!(st.color_state[0] & 1) || g_guest.a32) && st.viewport[0][0] == 0 &&
+        st.viewport[0][1] == 0 && st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height) {
         NvnTexture *t = shader_texture_object(1, &pr->fi->tex[0]);
         TexBackend *tb = t ? (TexBackend *)t->backend : NULL;
         if (tb && tb->scalable && !tb->presented && t->width == rt->width && t->height == rt->height) {
@@ -5966,6 +5968,26 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
         return false;
     }
     g_ui_kind = composite ? 0 : 2;
+    if (g_debug_frame && g_guest.a32 && !composite && st.ubuf[0][0].addr && st.ubuf[0][0].size >= 64) {
+        // (study: a 2D draw's first constant buffer - its matrix? - and its vertices' first attribute)
+        const float *m = (const float *)(uintptr_t)st.ubuf[0][0].addr;
+        char line[600];
+        int n = snprintf(line, sizeof line, "[draw]   p3 2D: c3");
+        for (int k = 0; k < 16; k++) n += snprintf(line + n, sizeof line - n, " %.4g", m[k]);
+        n += snprintf(line + n, sizeof line - n, " | a0");
+        for (uint32_t j = 0; j < 4 && j < (uint32_t)r->x[2]; j++) {
+            uint32_t v = (uint32_t)r->x[1] + j;
+            if (indexed) {
+                const uint8_t *ib = (const uint8_t *)(uintptr_t)r->x[3];
+                uint32_t it = (uint32_t)r->x[1];
+                v = ib ? (it == 0 ? ib[j] : it == 1 ? ((const uint16_t *)ib)[j] : ((const uint32_t *)ib)[j]) + (uint32_t)(int32_t)r->x[4] : 0;
+            }
+            float a[4] = {0};
+            if (cpu_attr(0, v, 0, 0, a)) n += snprintf(line + n, sizeof line - n, " (%.4g %.4g %.4g)", a[0], a[1], a[2]);
+            else n += snprintf(line + n, sizeof line - n, " (?)");
+        }
+        LOG("%s\n", line);
+    }
     if (g_debug_frame) {
         float ex0 = 0, ex1 = 0, ey0 = 0, ey1 = 0;
         bool ext = ui_extent(pr, r, indexed, &ex0, &ex1, &ey0, &ey1);
