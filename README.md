@@ -9,12 +9,12 @@ Switch's NVN, translated to Vulkan.
 > **1.1.3** (each game with its update) - extracted: a folder holding `exefs` and `romfs`. Nothing from the games is in this
 > repository.
 
-Status (2026-12-14):
+Status (2026-12-15):
 - Pikmin 1 and 2 boot and reach play (Pikmin 1: day 1 at The Impact Site; Pikmin 2: day 1 in the Valley of Repose), with
   sound, movies and saves; 60 to 144 fps with the pictures in between.
-- Pikmin 3 Deluxe boots, plays its movies and reaches play (the Distant Tundra), with sound and saves, at its own 30 fps;
-  4K, ultrawide screens and button prompts for the controller in use. 60 fps and above aren't there yet: its world steps a
-  fixed time each frame.
+- Pikmin 3 Deluxe boots, plays its movies and reaches play in its areas, with sound and saves; 4K, ultrawide screens
+  (the HUD at the window's sides), button prompts for the controller in use, and 60 fps with a picture between each two
+  of the game's (its world steps 30 times a second; 90, 120 and 144 show 60 for now). Cheats: stop the clock.
 
 The start screen has a bubble for each game: its number is spelled in flowers when it's ready to play, in buds when its
 game code needs building again, in leaves until you add your own game files.
