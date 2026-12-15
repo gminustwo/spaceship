@@ -249,6 +249,8 @@ typedef struct TexBackend {
     bool mod;
     uint64_t mod_key;
     bool suit;            // one of Samus' suits (suitmods.c): its replacement is made here, for suit_gen's colors
+    bool p3font;          // a Pikmin 3 picture font's sheet (runtime/hle/p3prompts.c): made again for p3font_gen's icons
+    uint32_t p3font_gen;
     uint32_t suit_gen;
     float mod_sx, mod_sy;
     struct ModImage *mod_img;

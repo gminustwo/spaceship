@@ -12,6 +12,7 @@
 #include "vk.h"
 #include "suitmods.h"
 #include "texmods.h"
+#include "../../hle/p3prompts.h"
 #include "../../glyphs.h"
 #include "../astc.h"
 #include "../renderer.h"
@@ -1358,11 +1359,12 @@ static void mod_poll(NvnTexture *t, TexBackend *b) {  // a replacement loading: 
 // is this data's - nothing to upload.
 static bool mod_upload(NvnTexture *t, TexBackend *b, const uint8_t *base, bool sparse) {
     // (one of Samus' suits, Suit colors on: suitmods.c makes its replacement, for the colors of suit_gen)
-    bool elig = !sparse && (texmods_active() || suitmods_candidate(t->width, t->height, t->format)) && mod_eligible(t, b);
+    bool p3cand = p3prompts_candidate(t->width, t->height);  // (Pikmin 3's button fonts: runtime/hle/p3prompts.c)
+    bool elig = !sparse && (texmods_active() || suitmods_candidate(t->width, t->height, t->format) || p3cand) && mod_eligible(t, b);
     uint64_t key = 0, end = 0;
     LevelLayout l0 = {0};
-    uint32_t sg = suitmods_generation();
-    bool suit_stale = b->suit && b->suit_gen != sg;
+    uint32_t sg = suitmods_generation(), gg = glyph_generation();
+    bool suit_stale = (b->suit && b->suit_gen != sg) || (b->p3font && b->p3font_gen != gg);
     if (elig) {
         l0 = tegra_level(&t->layout, 0);
         end = t->layout.levels > 1 ? tegra_level(&t->layout, 1).offset : tegra_layer_size(&t->layout);
@@ -1371,9 +1373,10 @@ static bool mod_upload(NvnTexture *t, TexBackend *b, const uint8_t *base, bool s
     }
     if (b->mod_img && (!elig || b->mod_img->key != key || suit_stale)) texmods_release(b->mod_img), b->mod_img = NULL;
     if (b->mod) mod_revert(t, b);
-    b->suit = false;
+    b->suit = false, b->p3font = false;
     if (!elig) return false;
     b->mod_key = key;
+    int fi_sheet = -1;
     if (texmods_has(key)) {
         if (!b->mod_img) b->mod_img = texmods_request(key);
     } else if (suitmods_wants(key)) {
@@ -1383,6 +1386,11 @@ static bool mod_upload(NvnTexture *t, TexBackend *b, const uint8_t *base, bool s
                         .hb = l0.hb, .bw = fi ? fi->bw : 0, .bh = fi ? fi->bh : 0, .block_height_log2 = l0.block_height_log2,
                         .block_depth_log2 = l0.block_depth_log2, .srgb = vk_format_srgb(fmt_of(t->format).vf)};
         if (!b->mod_img) b->mod_img = suitmods_request(key, &s);
+    } else if (p3cand && (fi_sheet = p3prompts_sheet(base + l0.offset, end - l0.offset, t->width, t->height, t->format, l0.wb, l0.hb,
+                                               l0.block_height_log2, l0.block_depth_log2)) >= 0) {
+        b->p3font = true, b->p3font_gen = gg;
+        if (!b->mod_img)
+            b->mod_img = p3prompts_make(fi_sheet, key, base + l0.offset, l0.wb, l0.hb, l0.block_height_log2, l0.block_depth_log2);
     } else if (g_settings.dump_textures) {
         texmods_dump_request(b, key, t->width, t->height);
     }
@@ -1409,6 +1417,7 @@ static void upload_texture_(NvnTexture *t, TexBackend *b) {
     if (b->mod_img) mod_poll(t, b);
     if ((b->glyph || b->glyph_font) && b->glyph_gen != glyph_generation()) b->uploaded = false;  // (a button icon to draw another way)
     if (b->suit && b->suit_gen != suitmods_generation()) b->uploaded = false;  // (a suit in other colors: made again)
+    if (b->p3font && b->p3font_gen != glyph_generation()) b->uploaded = false;  // (other button icons: drawn again)
     // (Suit colors turned on: a suit texture loaded before then is named and made at its next check)
     if (!b->suit && !b->mod && b->uploaded && suitmods_candidate(t->width, t->height, t->format) &&
         b->suit_gen != suitmods_generation())
@@ -1526,7 +1535,8 @@ static void upload_texture_(NvnTexture *t, TexBackend *b) {
     b->data_hash = h;
     b->uploaded = true;
 upload:
-    if ((b->mod || b->mod_img || b->suit || texmods_active() || suitmods_candidate(t->width, t->height, t->format)) &&
+    if ((b->mod || b->mod_img || b->suit || b->p3font || texmods_active() || suitmods_candidate(t->width, t->height, t->format) ||
+         p3prompts_candidate(t->width, t->height)) &&
         mod_upload(t, b, base, sparse))
         return;
     if (b->format != mf.vf && !b->astc_bw) return;  // unsupported format: nothing sensible to copy
