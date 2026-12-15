@@ -26,14 +26,62 @@
 
 #define MOVIE_EOS 4u
 
-// ------------------------------------------------------------------ MediaData (8-byte handle)
+// ------------------------------------------------------------------ 32-bit games' objects
+// A 32-bit game (Pikmin 3 Deluxe) has 4-byte pointers in its objects: the host state is found through a handle there
+// instead (an index into this table), its vtables have 4-byte entries, its movie::Buffer is the SDK's own layout
+// (buf_load / buf_store) and its out-parameters and event lists are 32-bit.
+#define H32_MAX 4096
+static void *g_h32[H32_MAX];
+static pthread_mutex_t g_h32_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint32_t h32_put(void *p) {
+    pthread_mutex_lock(&g_h32_lock);
+    uint32_t h = 0;
+    for (uint32_t i = 1; i < H32_MAX && !h; i++) if (!g_h32[i]) g_h32[i] = p, h = i;
+    pthread_mutex_unlock(&g_h32_lock);
+    if (!h) FATAL("movie: out of 32-bit handles\n");
+    return h;
+}
+static void *h32_get(uint32_t h) { return h && h < H32_MAX ? g_h32[h] : NULL; }
+static void h32_drop(uint32_t h) { if (h && h < H32_MAX) g_h32[h] = NULL; }
+
+// ------------------------------------------------------------------ MediaData (a pointer-sized handle)
 typedef struct { char *key; char *sval; int64_t ival; bool is_str; } MdEntry;
 typedef struct { MdEntry e[32]; int n; void *codecpar; } MediaData;
 
 static MediaData *md(uint64_t guest) {
+    if (g_guest.a32) {
+        uint32_t *h = (uint32_t *)(uintptr_t)guest;
+        MediaData *m = h32_get(*h);
+        if (!m) m = calloc(1, sizeof(MediaData)), *h = h32_put(m);
+        return m;
+    }
     MediaData **p = (MediaData **)(uintptr_t)guest;
     if (!*p) *p = calloc(1, sizeof(MediaData));
     return *p;
+}
+// A 32-bit game reads a string through a 32-bit pointer: a copy in guest-visible memory, one for each different string
+// (the few MIME types)
+static uint64_t guest_string(const char *s) {
+    static struct { char *host; uint64_t guest; } cache[64];
+    static int n;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    if (!s) return 0;
+    pthread_mutex_lock(&lock);
+    uint64_t g = 0;
+    for (int i = 0; i < n && !g; i++) if (!strcmp(cache[i].host, s)) g = cache[i].guest;
+    if (!g) {
+        size_t len = strlen(s) + 1;
+        char *m = hle_alloc(len);
+        memcpy(m, s, len);
+        g = (uint64_t)(uintptr_t)m;
+        if (n < 64) cache[n].host = strdup(s), cache[n].guest = g, n++;
+    }
+    pthread_mutex_unlock(&lock);
+    return g;
+}
+static void md_set_handle(uint64_t guest, MediaData *m) {  // (a new MediaData in the game's object)
+    if (g_guest.a32) *(uint32_t *)(uintptr_t)guest = h32_put(m);
+    else *(uint64_t *)(uintptr_t)guest = (uint64_t)(uintptr_t)m;
 }
 static void md_clear(MediaData *m) {
     for (int i = 0; i < m->n; i++) { free(m->e[i].key); free(m->e[i].sval); }
@@ -54,7 +102,7 @@ static void md_set_str(MediaData *m, const char *k, const char *v) {
     if (e) { free(e->sval); e->sval = strdup(v); e->is_str = true; }
 }
 
-HLE_FUNC("_ZN5movie9MediaDataC1Ev", md_ctor) { *(uint64_t *)(uintptr_t)c->x[0] = (uint64_t)(uintptr_t)calloc(1, sizeof(MediaData)); }
+HLE_FUNC("_ZN5movie9MediaDataC1Ev", md_ctor) { md_set_handle(c->x[0], calloc(1, sizeof(MediaData))); }
 HLE_FUNC("_ZN5movie9MediaDataC1ERKS0_", md_copy) {
     MediaData *src = md(c->x[1]), *dst = calloc(1, sizeof(MediaData));
     for (int i = 0; i < src->n; i++) {
@@ -65,14 +113,23 @@ HLE_FUNC("_ZN5movie9MediaDataC1ERKS0_", md_copy) {
     }
     dst->n = src->n;
     dst->codecpar = src->codecpar;
-    *(uint64_t *)(uintptr_t)c->x[0] = (uint64_t)(uintptr_t)dst;
+    md_set_handle(c->x[0], dst);
 }
 HLE_FUNC("_ZN5movie9MediaDataD1Ev", md_dtor) {
+    if (g_guest.a32) {
+        uint32_t *h = (uint32_t *)(uintptr_t)c->x[0];
+        MediaData *m = h32_get(*h);
+        if (m) { md_clear(m); free(m); }
+        h32_drop(*h), *h = 0;
+        return;
+    }
     MediaData *m = *(MediaData **)(uintptr_t)c->x[0];
     if (m) { md_clear(m); free(m); }
     *(uint64_t *)(uintptr_t)c->x[0] = 0;
 }
 HLE_FUNC("_ZN5movie9MediaData5ClearEv", md_clear_hle) { md_clear(md(c->x[0])); }
+// FindRect(key, left, top, right, bottom): no rectangles here (the whole picture)
+HLE_FUNC("_ZNK5movie9MediaData8FindRectEPKcPiS3_S3_S3_", md_find_rect) { c->x[0] = 0; }
 HLE_FUNC("_ZNK5movie9MediaData9FindInt32EPKcPi", md_find_int32) {
     MediaData *m = md(c->x[0]);
     const char *k = (const char *)(uintptr_t)c->x[1];
@@ -91,7 +148,12 @@ HLE_FUNC("_ZNK5movie9MediaData10FindStringEPKcPS2_", md_find_string) {
     MediaData *m = md(c->x[0]);
     const char *k = (const char *)(uintptr_t)c->x[1];
     for (int i = 0; i < m->n; i++)
-        if (m->e[i].is_str && !strcmp(m->e[i].key, k)) { *(uint64_t *)(uintptr_t)c->x[2] = (uint64_t)(uintptr_t)m->e[i].sval; c->x[0] = 1; return; }
+        if (m->e[i].is_str && !strcmp(m->e[i].key, k)) {
+            if (g_guest.a32) *(uint32_t *)(uintptr_t)c->x[2] = (uint32_t)guest_string(m->e[i].sval);
+            else *(uint64_t *)(uintptr_t)c->x[2] = (uint64_t)(uintptr_t)m->e[i].sval;
+            c->x[0] = 1;
+            return;
+        }
     c->x[0] = 0;
 }
 
@@ -106,7 +168,41 @@ typedef struct {
 _Static_assert(sizeof(MBuffer) <= 0x40, "movie::Buffer size");
 #define BUF(x) ((MBuffer *)(uintptr_t)(x))
 
-HLE_FUNC("_ZN5movie6BufferC1Ev", buf_ctor) { memset(BUF(c->x[0]), 0, sizeof(MBuffer)); }
+// A 32-bit game's movie::Buffer (0x2c bytes, the SDK's subsdk0): offset +0, size +4, int32 data +8, uint32 data +0xc,
+// owns its memory +0x10, capacity +0x14, int64 data +0x18, base +0x20 (a 32-bit pointer), NVN device +0x24, sync +0x28.
+// The functions below work on our layout: a copy in, then back out (with_buf).
+static void buf_load(uint64_t g, MBuffer *b) {
+    if (!g_guest.a32) { *b = *BUF(g); return; }
+    const uint8_t *p = (const uint8_t *)(uintptr_t)g;
+    memset(b, 0, sizeof *b);
+    b->offset = *(const int32_t *)p, b->size = *(const int32_t *)(p + 4);
+    b->i32 = *(const int32_t *)(p + 8), b->u32 = *(const uint32_t *)(p + 0xc);
+    b->capacity = *(const uint32_t *)(p + 0x14);
+    memcpy(&b->i64, p + 0x18, 8);
+    uint32_t base = *(const uint32_t *)(p + 0x20);
+    b->base = base ? g2h(base) : 0;
+}
+static void buf_store(uint64_t g, const MBuffer *b) {
+    if (!g_guest.a32) { *BUF(g) = *b; return; }
+    uint8_t *p = (uint8_t *)(uintptr_t)g;
+    *(int32_t *)p = b->offset, *(int32_t *)(p + 4) = b->size;
+    *(int32_t *)(p + 8) = b->i32, *(uint32_t *)(p + 0xc) = b->u32;
+    *(uint32_t *)(p + 0x14) = (uint32_t)b->capacity;
+    memcpy(p + 0x18, &b->i64, 8);
+    *(uint32_t *)(p + 0x20) = (uint32_t)b->base;  // (guest-visible memory: its address in the window)
+}
+static void with_buf(Cpu *c, int arg, void (*fn)(Cpu *)) {  // fn's Buffer argument as our layout
+    if (!g_guest.a32) { fn(c); return; }
+    uint64_t g = c->x[arg];
+    MBuffer b;
+    if (!g) { fn(c); return; }
+    buf_load(g, &b);
+    c->x[arg] = (uint64_t)(uintptr_t)&b;
+    fn(c);
+    buf_store(g, &b);
+}
+
+HLE_FUNC("_ZN5movie6BufferC1Ev", buf_ctor) { memset(BUF(c->x[0]), 0, g_guest.a32 ? 0x2c : sizeof(MBuffer)); }
 HLE_FUNC("_ZN5movie6BufferC1EPvm", buf_ctor_ext) {
     MBuffer *b = BUF(c->x[0]);
     memset(b, 0, sizeof *b);
@@ -125,15 +221,24 @@ HLE_FUNC("_ZN5movie6BufferC1ERKS0_", buf_copy) { *BUF(c->x[0]) = *BUF(c->x[1]); 
 HLE_FUNC("_ZN5movie6BufferaSERKS0_", buf_assign) { *BUF(c->x[0]) = *BUF(c->x[1]); }
 HLE_FUNC("_ZN5movie6BufferD1Ev", buf_dtor) { (void)c; }
 HLE_FUNC("_ZNK5movie6Buffer4BaseEv", buf_base) { c->x[0] = BUF(c->x[0])->base; }
-HLE_FUNC("_ZNK5movie6Buffer4SizeEv", buf_size) { c->x[0] = (uint32_t)BUF(c->x[0])->size; }
-HLE_FUNC("_ZNK5movie6Buffer6OffsetEv", buf_offset) { c->x[0] = (uint32_t)BUF(c->x[0])->offset; }
+HLE_FUNC("_ZNK5movie6Buffer4SizeEv", buf_size) { MBuffer b; buf_load(c->x[0], &b); c->x[0] = (uint32_t)b.size; }
+HLE_FUNC("_ZNK5movie6Buffer6OffsetEv", buf_offset) { MBuffer b; buf_load(c->x[0], &b); c->x[0] = (uint32_t)b.offset; }
 HLE_FUNC("_ZNK5movie6Buffer8CapacityEv", buf_capacity) { c->x[0] = BUF(c->x[0])->capacity; }
-HLE_FUNC("_ZN5movie6Buffer8SetRangeEii", buf_set_range) { BUF(c->x[0])->offset = (int32_t)c->x[1]; BUF(c->x[0])->size = (int32_t)c->x[2]; }
+HLE_FUNC("_ZN5movie6Buffer8SetRangeEii", buf_set_range) {
+    if (g_guest.a32) { int32_t *p = (int32_t *)(uintptr_t)c->x[0]; p[0] = (int32_t)c->x[1], p[1] = (int32_t)c->x[2]; return; } BUF(c->x[0])->offset = (int32_t)c->x[1]; BUF(c->x[0])->size = (int32_t)c->x[2]; }
 HLE_FUNC("_ZN5movie6Buffer18SetDataAndCapacityEPvm", buf_set_data) {
     MBuffer *b = BUF(c->x[0]);
     b->base = c->x[1];
     b->capacity = c->x[2];
 }
+// (32-bit games)
+HLE_FUNC("_ZN5movie6Buffer18SetDataAndCapacityEPvj", buf_set_data32) {
+    uint8_t *p = (uint8_t *)(uintptr_t)c->x[0];
+    *(uint32_t *)(p + 0x20) = (uint32_t)c->x[1];
+    *(uint32_t *)(p + 0x14) = (uint32_t)c->x[2];
+    p[0x10] = 0;  // (the game's memory: not freed by the Buffer)
+}
+HLE_FUNC("_ZN5movie12SetAllocatorEPFPvjjS0_EPFvS0_S0_EPFS0_S0_jS0_ES0_", movie_set_allocator32) { (void)c; }
 HLE_FUNC("_ZN5movie6Buffer12SetInt64DataEl", buf_set_i64) { BUF(c->x[0])->i64 = (int64_t)c->x[1]; }
 HLE_FUNC("_ZNK5movie6Buffer12GetInt64DataEv", buf_get_i64) { c->x[0] = (uint64_t)BUF(c->x[0])->i64; }
 HLE_FUNC("_ZN5movie6Buffer13SetUint32DataEj", buf_set_u32) { BUF(c->x[0])->u32 = (uint32_t)c->x[1]; }
@@ -146,19 +251,40 @@ HLE_FUNC("_ZN5movie17GetThreadPriorityEv", movie_get_thread_priority) { c->x[0] 
 
 // ------------------------------------------------------------------ helpers
 static uint64_t make_vtable(HostFn *fns, int n, const char *prefix) {
-    uint64_t *t = hle_alloc(64 * 8);
     char name[96];
+    if (g_guest.a32) {  // (4-byte entries; each slot's arguments: runtime/sig32.inc, "<Extractor slot 2>" ...)
+        uint32_t *t = hle_alloc(64 * 4);
+        for (int i = 0; i < 64; i++) {
+            snprintf(name, sizeof name, "<%s slot %d>", prefix, i);
+            t[i] = (uint32_t)hle_register(name, i < n ? fns[i] : NULL);
+        }
+        return (uint64_t)(uintptr_t)t;
+    }
+    uint64_t *t = hle_alloc(64 * 8);
     for (int i = 0; i < 64; i++) {
         snprintf(name, sizeof name, "<%s slot %d>", prefix, i);
         t[i] = hle_register(name, i < n ? fns[i] : NULL);
     }
     return (uint64_t)(uintptr_t)t;
 }
+// The game's object: the vtable at +0, the host state at +8 (a 32-bit game: a handle at +4)
+static void set_self(Cpu *c, uint64_t vt, void *state) {
+    if (g_guest.a32) {
+        uint32_t *self = (uint32_t *)(uintptr_t)c->x[0];
+        self[0] = (uint32_t)vt, self[1] = h32_put(state);
+        return;
+    }
+    uint64_t *self = (uint64_t *)(uintptr_t)c->x[0];
+    self[0] = vt, self[1] = (uint64_t)(uintptr_t)state;
+}
 
 // The game reads the audio and video tracks from different threads; FFmpeg's demuxer is not thread-safe.
 static pthread_mutex_t ex_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void *self_state(Cpu *c) { return (void *)(uintptr_t)((uint64_t *)(uintptr_t)c->x[0])[1]; }
+static void *self_state(Cpu *c) {
+    if (g_guest.a32) return h32_get(((uint32_t *)(uintptr_t)c->x[0])[1]);
+    return (void *)(uintptr_t)((uint64_t *)(uintptr_t)c->x[0])[1];
+}
 
 static void signal_guest_event(Cpu *c, uint64_t event) {
     if (!event) return;
@@ -270,7 +396,8 @@ static void ex_get_sample_track(Cpu *c) {
     if (!e->have_pkt) { c->x[0] = 1; return; }
     uint64_t t = 0;
     for (int i = 0; i < e->ntracks; i++) if (e->map[i] == e->pkt->stream_index) t = (uint64_t)i;
-    *(uint64_t *)(uintptr_t)c->x[1] = t;
+    if (g_guest.a32) *(uint32_t *)(uintptr_t)c->x[1] = (uint32_t)t;  // (an unsigned int there)
+    else *(uint64_t *)(uintptr_t)c->x[1] = t;
     c->x[0] = 0;
 }
 
@@ -366,19 +493,21 @@ static void ex_set_memory_source_l(Cpu *c);  // slot 3: SetDataSource(const void
 
 // (the slots as subsdk0, the SDK's own movie library, lays out _ZTVN5movie9ExtractorE: 7 UnselectTrack, 13
 // GetSampleMetaData unused so far)
-HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeE", movie_extractor_ctor) {
+static void ex_read_b(Cpu *c) { with_buf(c, 1, ex_read_l); }
+static void movie_extractor_make(Cpu *c);
+HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeE", movie_extractor_ctor) { movie_extractor_make(c); }
+HLE_FUNC("_ZN5movie9ExtractorC1ENS_13ContainerTypeENS_9CacheSizeE", movie_extractor_ctor32) { movie_extractor_make(c); }
+static void movie_extractor_make(Cpu *c) {
     uint64_t vt = g_ex_vt;
     if (!vt) {
         HostFn f[16] = {ex_dtor_l, ex_dtor_l, ex_set_path_source_l, ex_set_memory_source_l, ex_get_track_count_l,
                         ex_get_track_config_l, ex_select_track_l, movie_log_slot, ex_seek_l, ex_get_sample_track_l,
-                        ex_read_l, ex_advance_l, ex_get_sample_time_l, movie_log_slot, ex_cached_duration_l,
+                        ex_read_b, ex_advance_l, ex_get_sample_time_l, movie_log_slot, ex_cached_duration_l,
                         ex_set_data_source_l};
         vt = g_ex_vt = make_vtable(f, 16, "Extractor");
     }
-    uint64_t *self = (uint64_t *)(uintptr_t)c->x[0];
-    self[0] = vt;
     Extractor *e = calloc(1, sizeof(Extractor));
-    self[1] = (uint64_t)(uintptr_t)e;
+    set_self(c, vt, e);
     movie_track(0, e, true);
 }
 
@@ -501,7 +630,11 @@ static void dec_configure(Cpu *c) {
 
 static void dec_register_events(Cpu *c) {
     Decoder *d = self_state(c);
-    memcpy(d->events, (void *)(uintptr_t)c->x[1], sizeof d->events);
+    if (g_guest.a32) {  // (four 32-bit EventType pointers)
+        const uint32_t *ev = (const uint32_t *)(uintptr_t)c->x[1];
+        for (int i = 0; i < 4; i++) d->events[i] = ev[i] ? g2h(ev[i]) : 0;
+    } else
+        memcpy(d->events, (void *)(uintptr_t)c->x[1], sizeof d->events);
     c->x[0] = 0;
 }
 
@@ -927,21 +1060,21 @@ static void dec_get_output_buffer_size(Cpu *c) {
     c->x[0] = 0;
 }
 
+static void dec_get_input_buffer_b(Cpu *c) { with_buf(c, 2, dec_get_input_buffer); }
+static void dec_get_output_buffer_b(Cpu *c) { with_buf(c, 2, dec_get_output_buffer); }
 HLE_FUNC("_ZN5movie7DecoderC1ENS_11DecoderTypeENS_19DecoderOutputFormatENS_11DecoderModeEi", movie_decoder_ctor) {
     uint64_t vt = g_dec_vt;
     if (!vt) {
         HostFn f[19] = {dec_dtor, dec_dtor, dec_configure, dec_register_events, dec_get_output_format,
-                        dec_start, dec_stop, ok, ok, dec_acquire_input, dec_get_input_buffer, dec_send_input,
-                        dec_acquire_output, dec_get_output_buffer, dec_get_output_buffer_size, dec_release_output, ok,
+                        dec_start, dec_stop, ok, ok, dec_acquire_input, dec_get_input_buffer_b, dec_send_input,
+                        dec_acquire_output, dec_get_output_buffer_b, dec_get_output_buffer_size, dec_release_output, ok,
                         movie_log_slot, dec_get_output_buffer_format};
         vt = g_dec_vt = make_vtable(f, 19, "Decoder");
     }
-    uint64_t *self = (uint64_t *)(uintptr_t)c->x[0];
     Decoder *d = calloc(1, sizeof *d);
     movie_track(1, d, true);
     pthread_mutex_init(&d->lock, NULL);
-    self[0] = vt;
-    self[1] = (uint64_t)(uintptr_t)d;
+    set_self(c, vt, d);
 }
 
 // ------------------------------------------------------------------ skipping a movie

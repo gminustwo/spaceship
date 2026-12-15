@@ -76,9 +76,40 @@ static CmdRec *raw_rec(uint64_t at, uint32_t op, uint32_t size) {
     return r;
 }
 
+// 32-bit games (Pikmin 3 Deluxe) hand out command memory from a fixed region a frame, moving on by what each recording
+// reports it used: our records are several times the size of the GPU's commands, and a loading frame's thousands of small
+// recordings ran past the region. Their lists go to host memory instead, CMD_SHADOW_SCALE bytes for each byte of the
+// pool's (the game's chunk at offset o of a pool is ours at o x the scale), and a recording reports what it used / the
+// scale: the game's arithmetic stays the Switch's, and no two chunks' lists can meet.
+#define CMD_SHADOW_SCALE 8
+static uint64_t cmd_shadow(NvnPool *p, uint64_t off, uint64_t *size) {
+    if (!p->cmd_shadow) {
+        p->cmd_shadow = calloc(1, p->size * CMD_SHADOW_SCALE);
+        if (!p->cmd_shadow) FATAL("nvn: no memory for command lists (%llu MB)\n", (unsigned long long)(p->size * CMD_SHADOW_SCALE >> 20));
+        LOG("[nvn] command memory pool of %llu KB: lists in %llu KB of host memory\n", (unsigned long long)(p->size >> 10),
+            (unsigned long long)(p->size * CMD_SHADOW_SCALE >> 10));
+    }
+    uint64_t in = off < p->size ? p->size - off : 0;  // (a size past the pool's end: what's left of it)
+    if (*size > in) *size = in;
+    *size *= CMD_SHADOW_SCALE;
+    return (uint64_t)(uintptr_t)p->cmd_shadow + off * CMD_SHADOW_SCALE;
+}
+static uint64_t cmd_reported(const NvnCmdBuf *cb, uint64_t used) {  // (what a 32-bit game is told it used)
+    if (cb->spilled) return cb->game_size;
+    uint64_t r = (used + CMD_SHADOW_SCALE - 1) / CMD_SHADOW_SCALE;
+    r = (r + 3) & ~3ull;
+    return r < cb->game_size ? r : cb->game_size;
+}
+
 NVN(nvnCommandBufferAddCommandMemory) {
     NvnCmdBuf *cb = cb_of(A(0));
     uint64_t mem = HOST(NvnPool, A(1))->storage + A(2), size = A(3);
+    uint64_t game_mem = mem;
+    if (g_guest.a32) {
+        size = (uint32_t)size;
+        cb->game_size = size, cb->spilled = false;
+        mem = cmd_shadow(HOST(NvnPool, A(1)), A(2), &size);
+    }
     if (cb->recording && cb->mem) {
         // chain the list being recorded into the new chunk
         CmdRec *j = raw_rec(cb->mem + cb->used, CMD_JUMP, sizeof(CmdRec));
@@ -87,18 +118,31 @@ NVN(nvnCommandBufferAddCommandMemory) {
     cb->mem = mem;
     cb->size = size;
     cb->used = 0;
-    cb->game_mem = mem, cb->spill_idx = 0;  // (recording into this memory again: its spill chunks are free again)
+    cb->game_mem = game_mem, cb->spill_idx = 0;  // (recording into this memory again: its spill chunks are free again)
 }
-NVN(nvnCommandBufferAddControlMemory) { (void)c; }
-NVN(nvnCommandBufferGetCommandMemorySize) { RET(cb_of(A(0))->size); }
-NVN(nvnCommandBufferGetCommandMemoryUsed) { RET(cb_of(A(0))->used); }
+NVN(nvnCommandBufferAddControlMemory) {  // (cmd, memory, size)
+    NvnCmdBuf *cb = cb_of(A(0));
+    cb->ctrl_size = A(2), cb->ctrl_used = 0;
+}
+#define CTRL_PER_LIST 64  // (control memory a recording counts as using)
+NVN(nvnCommandBufferGetCommandMemorySize) { NvnCmdBuf *cb = cb_of(A(0)); RET(g_guest.a32 ? cb->game_size : cb->size); }
+NVN(nvnCommandBufferGetCommandMemoryUsed) { NvnCmdBuf *cb = cb_of(A(0)); RET(g_guest.a32 ? cmd_reported(cb, cb->used) : cb->used); }
 NVN(nvnCommandBufferGetCommandMemoryFree) {
     NvnCmdBuf *cb = cb_of(A(0));
+    if (g_guest.a32) {
+        uint64_t u = cmd_reported(cb, cb->used + JUMP_RESERVE);
+        RET(cb->game_size > u ? cb->game_size - u : 0);
+        return;
+    }
     RET(cb->size > cb->used + JUMP_RESERVE ? cb->size - cb->used - JUMP_RESERVE : 0);
 }
-NVN(nvnCommandBufferGetControlMemorySize) { RET(0x10000); }
-NVN(nvnCommandBufferGetControlMemoryUsed) { RET(0); }
-NVN(nvnCommandBufferGetControlMemoryFree) { RET(0x10000); }
+NVN(nvnCommandBufferGetControlMemorySize) { NvnCmdBuf *cb = cb_of(A(0)); RET(cb->ctrl_size ? cb->ctrl_size : 0x10000); }
+NVN(nvnCommandBufferGetControlMemoryUsed) { RET(cb_of(A(0))->ctrl_used); }
+NVN(nvnCommandBufferGetControlMemoryFree) {
+    NvnCmdBuf *cb = cb_of(A(0));
+    uint64_t size = cb->ctrl_size ? cb->ctrl_size : 0x10000;
+    RET(size > cb->ctrl_used ? size - cb->ctrl_used : 0);
+}
 NVN(nvnCommandBufferSetMemoryCallback) { cb_of(A(0))->callback = A(1); }
 NVN(nvnCommandBufferGetMemoryCallback) { RET(cb_of(A(0))->callback); }
 NVN(nvnCommandBufferSetMemoryCallbackData) { cb_of(A(0))->callback_data = A(1); }
@@ -119,19 +163,38 @@ static CmdRec *rec(Cpu *c, NvnCmdBuf *cb, uint32_t op, uint32_t extra) {
                 j->x[0] = m;
             }
             cb->mem = m, cb->size = ssize, cb->used = 0;
+            cb->spilled = true;  // (a 32-bit game is told its chunk is full)
             break;
         }
         uint64_t saved[8];
         memcpy(saved, c->x, sizeof saved);
         c->x[0] = cb->guest;
         c->x[1] = 0;  // NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_COMMAND_MEMORY
-        c->x[2] = size + JUMP_RESERVE;
+        c->x[2] = g_guest.a32 ? (size + JUMP_RESERVE + CMD_SHADOW_SCALE - 1) / CMD_SHADOW_SCALE : size + JUMP_RESERVE;
         c->x[3] = cb->callback_data;
         guest_call(c, cb->callback);
         memcpy(c->x, saved, sizeof saved);
     }
     CmdRec *r = raw_rec(cb->mem + cb->used, op, size);
     cb->used += size;
+    {   // (debug) LARECOMP_CMD_BYTES=1: the bytes each kind of record takes, every 2 s
+        static int on = -1;
+        static _Atomic uint64_t bytes[CMD_COUNT + 1], n[CMD_COUNT + 1], last;
+        if (on < 0) on = getenv("LARECOMP_CMD_BYTES") != NULL;
+        if (on) {
+            bytes[op < CMD_COUNT ? op : CMD_COUNT] += size, n[op < CMD_COUNT ? op : CMD_COUNT]++;
+            uint64_t now = plat_now_ns();
+            if (now - last > 2000000000ull) {
+                last = now;
+                char line[2048];
+                int k = 0;
+                for (int i = 0; i <= CMD_COUNT && k < 1900; i++)
+                    if (bytes[i] > 100000) k += snprintf(line + k, sizeof line - k, " %d:%lluKB/%llu", i,
+                                                         (unsigned long long)(bytes[i] >> 10), (unsigned long long)n[i]);
+                LOG("[nvn] record bytes:%s\n", line);
+            }
+        }
+    }
     return r;
 }
 
@@ -145,6 +208,7 @@ NVN(nvnCommandBufferEndRecording) {
     NvnCmdBuf *cb = cb_of(A(0));
     rec(c, cb, CMD_END, 0);
     cb->recording = false;
+    cb->ctrl_used += CTRL_PER_LIST;
     RET(cb->start);
 }
 NVN(nvnCommandBufferIsRecording) { RET(cb_of(A(0))->recording); }
@@ -550,7 +614,9 @@ NVN(nvnCommandBufferReportCounter) {
     Snap s = snap(c);
     record(c, CMD_REPORT_COUNTER, 0, &s);
 }
-NVN(nvnCommandBufferReportValue) { (void)c; }
+// ReportValue(cmd, value, address): a 32-bit value the GPU writes when it gets there - a game's way to know how far the
+// GPU is (Pikmin 3 Deluxe waits for them). Written as the command list runs (runtime/nvn/vulkan/exec.c).
+NVN(nvnCommandBufferReportValue) { Snap s = snap(c); record(c, CMD_REPORT_VALUE, 0, &s); }
 NVN(nvnCommandBufferResetCounter) {
     static int nlog[32];
     if (A(1) < 32 && nlog[A(1)] < 3) {

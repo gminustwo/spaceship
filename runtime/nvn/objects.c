@@ -178,8 +178,10 @@ NVN(nvnQueueSubmitCommands) {
     const uint64_t *handles = AP(2);
     for (int i = 0; i < n; i++) backend_execute(handles[i]);
 }
-NVN(nvnQueueFlush) { (void)c; }
-NVN(nvnQueueFinish) { (void)c; renderer_sync(); }
+void renderer_submit(void);
+bool renderer_batched(void);
+NVN(nvnQueueFlush) { (void)c; if (renderer_batched()) renderer_submit(); }
+NVN(nvnQueueFinish) { (void)c; if (renderer_batched()) renderer_submit(); renderer_sync(); }
 
 static NvnSync *sync_of(uint64_t guest) {
     NvnSync *s = HOST(NvnSync, guest);
@@ -188,7 +190,12 @@ static NvnSync *sync_of(uint64_t guest) {
 }
 uint64_t renderer_fence_seq(void);
 void renderer_wait_seq(uint64_t seq);
-NVN(nvnQueueFenceSync) { NvnSync *s = sync_of(A(1)); s->signaled = 1; s->seq = renderer_fence_seq(); }
+NVN(nvnQueueFenceSync) {
+    if (renderer_batched()) renderer_submit();  // (what it fences goes to the GPU now: its wait can then come)
+    NvnSync *s = sync_of(A(1));
+    s->signaled = 1;
+    s->seq = renderer_fence_seq();
+}
 void nvn_sync_set_seq(uint64_t guest, uint64_t seq) { NvnSync *s = sync_of(guest); s->signaled = 1; s->seq = seq; }
 NVN(nvnQueueWaitSync) { RET(1); }
 
@@ -285,10 +292,14 @@ NVN(nvnMemoryPoolInitialize) {
 }
 NVN(nvnMemoryPoolFinalize) {
     NvnPool *p = HOST(NvnPool, A(0));
+    if (pool_log() || getenv("LARECOMP_LOG_POOL_FINALIZE"))
+        LOG("[pool] finalize guest %llx (%llx +%llx) from %llx\n", (unsigned long long)A(0), p ? (unsigned long long)p->storage : 0,
+            p ? (unsigned long long)p->size : 0, (unsigned long long)(g_guest.a32 ? c->r[14] : c->x[30]));
     if (nvn_live_take(p, "memory pool", A(0))) {
         if (pool_log()) LOG("[pool] finalize %llx +%llx\n", (unsigned long long)p->storage, (unsigned long long)p->size);
         backend_pool_finalized(p->storage, p->size, p->flags);
         free(p->pages);
+        free(p->cmd_shadow);  // (as the pool's own memory: the game is done with its lists)
         free(p);
     }
     SET_HOST(A(0), 0);
@@ -340,6 +351,27 @@ NVN(nvnBufferBuilderGetMemoryOffset) { RET(G(uint64_t, A(0), 0x10)); }
 NVN(nvnBufferBuilderGetSize) { RET(G(uint64_t, A(0), 0x18)); }
 NVN(nvnBufferInitialize) {
     uint64_t pool = G(uint64_t, A(1), 8), off = G(uint64_t, A(1), 0x10);
+    if (!pool || !HOST(NvnPool, pool)) {  // (a pool finalized, or none: the game gets no buffer)
+        static int nlog;
+        if (nlog++ < 8)
+            LOG("[nvn] BufferInitialize %llx: no memory pool (builder pool %llx offset %llx size %llx) from %llx\n",
+                (unsigned long long)A(0), (unsigned long long)pool, (unsigned long long)off,
+                (unsigned long long)G(uint64_t, A(1), 0x18), (unsigned long long)(g_guest.a32 ? c->r[14] : c->x[30]));
+        if (g_guest.a32 && nlog <= 2) {  // (the code addresses on the stack: who asked)
+            char line[1024];
+            int n = 0;
+            for (uint32_t o = 0; o < 0x200 && n < 900; o += 4) {
+                uint32_t w = *(uint32_t *)g2h(c->r[13] + o);
+                if (w >= 0x200000 && w < 0x2200000 + 0xb58000) n += snprintf(line + n, sizeof line - n, " sp+%x:%x", o, w);
+            }
+            LOG("[nvn]   stack code addresses:%s\n", line);
+            extern void debug_peek32(void);
+            debug_peek32();
+        }
+        memset(AP(0), 0, 0x28);
+        RET(0);
+        return;
+    }
     G(uint64_t, A(0), 0) = HOST(NvnPool, pool)->storage + off;
     G(uint64_t, A(0), 8) = pool;
     G(uint64_t, A(0), 0x10) = off;
@@ -496,7 +528,68 @@ static NvnTexture *texture_from_builder(uint64_t b) {
     return t;
 }
 
+// A 32-bit game's textures are shared by what they're made of (the builder's fields, its pool as the storage address):
+// an NVNtexture is plain data on the Switch, and Pikmin 3 Deluxe copies one and finalizes the original while the copy
+// is used on - over a thousand a second, made and finalized again each frame. One host texture per kind, never freed:
+// a copy's pointer stays good, and the number of them stays that of the different textures.
+typedef struct { uint8_t key[0x58]; NvnTexture *t; } TexShare;
+static TexShare *g_tshare;
+static size_t g_tshare_cap, g_tshare_n;
+static pthread_mutex_t g_tshare_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t tshare_hash(const uint8_t *k) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (int i = 0; i < 0x58; i++) h = (h ^ k[i]) * 0x100000001b3ull;
+    return h;
+}
+static NvnTexture *texture_shared(uint64_t b) {
+    uint8_t key[0x58];
+    memcpy(key, (const void *)(uintptr_t)(b + 8), sizeof key);
+    uint64_t pool = G(uint64_t, b, 0x38), storage = pool && HOST(NvnPool, pool) ? HOST(NvnPool, pool)->storage : 0;
+    memcpy(key + 0x30, &storage, 8);  // (builder +0x38: the pool, as the memory it stands for)
+    pthread_mutex_lock(&g_tshare_lock);
+    if ((g_tshare_n + 1) * 2 > g_tshare_cap) {
+        size_t old = g_tshare_cap;
+        TexShare *o = g_tshare;
+        g_tshare_cap = old ? old * 2 : 4096;
+        g_tshare = calloc(g_tshare_cap, sizeof *g_tshare);
+        for (size_t i = 0; i < old; i++)
+            if (o[i].t) {
+                size_t j = tshare_hash(o[i].key) & (g_tshare_cap - 1);
+                while (g_tshare[j].t) j = (j + 1) & (g_tshare_cap - 1);
+                g_tshare[j] = o[i];
+            }
+        free(o);
+    }
+    size_t j = tshare_hash(key) & (g_tshare_cap - 1);
+    while (g_tshare[j].t && memcmp(g_tshare[j].key, key, sizeof key)) j = (j + 1) & (g_tshare_cap - 1);
+    NvnTexture *t = g_tshare[j].t;
+    if (!t) {
+        t = texture_from_builder(b);
+        nvn_live_add(t);
+        memcpy(g_tshare[j].key, key, sizeof key);
+        g_tshare[j].t = t;
+        if (++g_tshare_n % 1000 == 0) LOG("[nvn] %zu different textures\n", g_tshare_n);
+    }
+    pthread_mutex_unlock(&g_tshare_lock);
+    return t;
+}
+RT_ON_RESET(tshare_reset) { free(g_tshare); g_tshare = NULL; g_tshare_cap = g_tshare_n = 0; }
+
 NVN(nvnTextureInitialize) {
+    static int share = -1;  // (test) LARECOMP_TEX32_SHARE=0: a texture of its own each time, never freed
+    if (share < 0) share = !getenv("LARECOMP_TEX32_SHARE") || atoi(getenv("LARECOMP_TEX32_SHARE")) != 0;
+    if (g_guest.a32 && !share) {
+        NvnTexture *t = texture_from_builder(A(1));
+        nvn_live_add(t);
+        SET_HOST(A(0), t);
+        RET(1);
+        return;
+    }
+    if (g_guest.a32) {
+        SET_HOST(A(0), texture_shared(A(1)));
+        RET(1);
+        return;
+    }
     NvnTexture *t = texture_from_builder(A(1));
     if (t->flags & 2)
         LOG("[nvn] video texture %p: %ux%u fmt %#x flags %#x target %u addr %llx stride %llu\n", t, t->width, t->height,
@@ -523,12 +616,7 @@ static void texture_unregister(NvnTexture *t) {
 }
 NVN(nvnTextureFinalize) {
     NvnTexture *t = HOST(NvnTexture, A(0));
-    // An NVNtexture is plain data on the Switch: a game may copy one and finalize the original while the copy is used on
-    // (Pikmin 3 Deluxe does, as it loads textures). Its texture stays then: a copy's pointer to it stays good. (TODO: free
-    // it once no copy is registered any more; 64-bit games' are freed as before.)
-    if (g_guest.a32) {
-        static _Atomic int kept;
-        if (t && (kept++ % 1000) == 0) LOG("[nvn] texture finalized, kept for its copies (%d so far)\n", kept);
+    if (g_guest.a32) {  // (shared: texture_shared)
         SET_HOST(A(0), 0);
         return;
     }

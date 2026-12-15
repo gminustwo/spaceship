@@ -47,6 +47,7 @@ struct KThread {
     _Atomic int running;      // it's in the game's code, not asleep or in the runtime's
     KThread *anext;        // every thread of this boot (g_klock)
     uint64_t last_fn, last_fn_lr;  // (debug, with the function profiler on: the last guest function entered)
+    void *callring;                // (debug, LARECOMP_CALLRING: its last function entries - runtime/fnprof.c)
 };
 
 typedef struct KSharedMem {

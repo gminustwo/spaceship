@@ -301,6 +301,9 @@ def analyze(m, entry, seen, tables, entries, live_in, flagret):
         if st:
             if st[0] == 'fcmp':
                 lastf = (1 if st[3] else 0) if i.cond == 14 else None
+                # (a vmrs read straight from the compared values: another compare after it replaces them - its flags
+                # are needed then, as vcmp a; vmrs; vcmp b; movmi; vmrs; vselgt does)
+                if last is not None and last[0] == 'vmrs' and last[1]: last = None
             else:
                 last = st if i.cond == 14 else None
         elif i.writes & NZCV: last = None
@@ -369,6 +372,16 @@ def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_ent
         out.append(f'    goto L_{entry:x};')
     refs = set()
     store = 'c->nzcv = (uint64_t)(fN << 31 | fZ << 30 | fC << 29 | fV << 28); '
+    # Spin waits: a short loop (a branch back over at most 32 instructions, all of them this function's) that neither
+    # stores nor calls. Its loads are volatile, or the compiler would read the memory once and wait forever.
+    spin = set()
+    for a in order:
+        i = m.lift(a)
+        if i.kind not in ('b',) or i.target not in seen or i.target > a or a - i.target > 4 * 32: continue
+        body = range(i.target, a, 4)
+        if all(x in seen and m.lift(x).kind == 'op' and isinstance(m.lift(x).code, str)
+               and not re.search(r'\bW(8|16|32|64|128)\(|\bst[lx]\d|SVC|vstn|vtbl', m.lift(x).code) for x in body):
+            spin.update(body)
 
     def tail(t, carry):
         if not m.in_text(t): return f'TRAP({t:#x}u); return;'
@@ -385,6 +398,7 @@ def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_ent
         ret_store = store if entry in flagret else ''
         if k == 'op':
             if st: code = set_code(st, need[a])
+            elif a in spin and isinstance(i.code, str) and not i.lit: code = re.sub(r'\bL(8|16|32|64)\(', r'LV\1(', i.code)
             elif i.lit and isinstance(i.code, str):  # (a literal pool's word: a constant)
                 v = m.lit_value(i.lit[0], {'8': 1, '16': 2, '32': 4, '64': 8}.get((re.search(r'\bL(8|16|32|64)\(', i.code) or [0, '0'])[1], 0))
                 code = i.code if v is None else re.sub(r'\bL(8|16|32|64)\([^()]*\)', f'0x{v:x}ull' if v > 0xFFFFFFFF else f'0x{v:x}u', i.code)

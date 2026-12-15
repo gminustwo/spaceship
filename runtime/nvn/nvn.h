@@ -34,6 +34,7 @@ typedef struct NvnPool {
     uint32_t flags;
     uint64_t *pages;   // virtual pools: guest address each 64 KB page maps to (0 = unmapped)
     uint32_t map_gen;  // virtual pools: bumped on every mapping change
+    uint8_t *cmd_shadow;  // (32-bit games) where command lists recorded into this pool's memory go: runtime/nvn/cmdbuf.c
 } NvnPool;
 
 typedef struct NvnTexture {
@@ -121,6 +122,12 @@ typedef struct {
     // and its callback adds none - chunks of the game memory last added (game_mem), the next one spill_idx
     uint64_t game_mem;
     int spill_idx;
+    // control memory: the game gives some (AddControlMemory) and reads how much each recording took - none of it is
+    // used, but a recording counts some, as on the Switch: Pikmin 3 Deluxe doesn't submit one that took none
+    uint64_t ctrl_size, ctrl_used;
+    // (32-bit games) the game's own command memory chunk: its size, and whether the list went on in spill memory
+    uint64_t game_size;
+    bool spilled;
 } NvnCmdBuf;
 
 // One recorded command: header, the call's integer and float arguments, then copied data.
@@ -150,6 +157,7 @@ enum {
     CMD_RESET_COUNTER,
     CMD_XFB_BIND, CMD_XFB_BEGIN, CMD_XFB_END,  // transform feedback: buffer (index, address, size); its start / end
     CMD_SET_DEPTH_CLAMP,
+    CMD_REPORT_VALUE,  // (value, address): the value written there when the GPU gets that far
     CMD_COUNT
 };
 

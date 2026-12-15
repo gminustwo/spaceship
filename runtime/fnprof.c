@@ -57,10 +57,14 @@ static uint64_t guest_q(uint64_t a) { return a >= GUEST_LO && a + 8 <= GUEST_HI 
 // (debug) LARECOMP_CALLRING=1: each thread's last 96 function entries (address, return address, first argument), in a
 // crash report (rt_fatal_trace): the way into a crash where the call chain can't be walked
 static int g_callring = -1;
-static __thread struct { uint64_t a, lr, x0; } ring[96];
-static __thread unsigned ring_n;
+typedef struct { struct { uint64_t a, lr, x0; } e[96]; unsigned n; } Ring;
+static __thread Ring ring_t;
+#define ring (ring_t.e)
+#define ring_n (ring_t.n)
+static bool g_ring_only;  // (CALLRING without the profiler itself: entries go no further)
 void callring_init(void) {
-    g_callring = getenv("LARECOMP_CALLRING") != NULL;
+    g_callring = getenv("LARECOMP_CALLRING") != NULL || getenv("LARECOMP_FN32_ARGS") != NULL;
+    g_ring_only = !getenv("LARECOMP_FNPROF") && !getenv("LARECOMP_FNPROF_BT");
     if (g_callring) g_fnprof = 1;
 }
 void callring_dump(void) {
@@ -96,12 +100,23 @@ static void fn32_args(uint64_t a) {
         }
 }
 
+// (the hang dump) a thread's last n entries
+void callring_thread(KThread *t, int n) {
+    Ring *r = t ? t->callring : NULL;
+    if (!r) return;
+    unsigned k = r->n;
+    for (unsigned i = k > (unsigned)n ? k - (unsigned)n : 0; i < k; i++)
+        LOG("[hang]     entered %llx from %llx (r0 %llx)\n", (unsigned long long)r->e[i % 96].a, (unsigned long long)r->e[i % 96].lr,
+            (unsigned long long)r->e[i % 96].x0);
+}
+
 void fnprof_hit(uint64_t a, uint64_t lr, uint64_t x0) {
     if (g_callring > 0) {
         if (args_n) fn32_args(a);
+        if (!ring_n) { KThread *t = kernel_current_thread(); if (t) t->callring = &ring_t; }
         unsigned i = ring_n++ % 96;
         ring[i].a = a, ring[i].lr = lr, ring[i].x0 = x0;
-        if (!getenv("LARECOMP_FNPROF") && !getenv("LARECOMP_FNPROF_BT")) return;
+        if (g_ring_only) return;
     }
     if (a == cap_fn && cap_left > 0) {
         cap_left--;

@@ -467,6 +467,10 @@ static void create_image(NvnTexture *t, TexBackend *b, bool render) {
     VkImageCreateFlags flags = 0;
     if (!depthfmt) flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;  // format views (NVN texture views, raw sRGB views)
     if (type == VK_IMAGE_TYPE_2D && layers >= 6 && tw == th && samples == 1) flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+    // 3D color images: their slices can be drawn into, one 2D view each (Pikmin 3 Deluxe renders its 8x8x8 color
+    // grading table slice by slice through texture views; without them the table stayed empty and the movies black)
+    b->slices = type == VK_IMAGE_TYPE_3D && !depthfmt && (usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+    if (b->slices) flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
     VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .flags = flags, .imageType = type, .format = vf,
                             .extent = {tw, th, depth}, .mipLevels = levels, .arrayLayers = layers,
                             .samples = (VkSampleCountFlagBits)samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = usage,
@@ -1779,10 +1783,14 @@ VkImageView vk_view(NvnTexture *t, const NvnTextureView *v, bool has_view, bool 
         // 3D: storage images only (exec.c image_view asks with the shader's type) - the volumetric fog volume. It got
         // no view before, so its descriptor was never written and the writer stored through whatever a recycled set
         // held: the fog worked by luck, and in the intro's first shot every froxel stayed zero (a black screen).
-        // (3D render targets: not used by the game)
-        if (b->base_type == VK_IMAGE_VIEW_TYPE_3D)
-            return want_textype == TEXTYPE_3D ? vk_image_view(b, VK_IMAGE_VIEW_TYPE_3D, fmt, lv0, 1, 0, 1, IDENTITY, b->aspect)
-                                              : VK_NULL_HANDLE;
+        // A 3D render target: the slice its view picks (its first layer), as a 2D image
+        if (b->base_type == VK_IMAGE_VIEW_TYPE_3D) {
+            if (want_textype == TEXTYPE_3D) return vk_image_view(b, VK_IMAGE_VIEW_TYPE_3D, fmt, lv0, 1, 0, 1, IDENTITY, b->aspect);
+            if (!b->slices) return VK_NULL_HANDLE;
+            uint32_t d = b->depth >> lv0 ? b->depth >> lv0 : 1, z = v && (v->setmask & 2) ? v->min_layer : 0;
+            if (z >= d) z = d - 1;
+            return vk_image_view(b, VK_IMAGE_VIEW_TYPE_2D, fmt, lv0, 1, z, 1, IDENTITY, b->aspect);
+        }
         uint32_t rl = vk_render_layers(t, v, v != NULL);
         if (rl > 1) return vk_image_view(b, VK_IMAGE_VIEW_TYPE_2D_ARRAY, fmt, lv0, 1, ly0, rl, IDENTITY, b->aspect);
         return vk_image_view(b, type, fmt, lv0, 1, ly0, 1, IDENTITY, b->aspect);

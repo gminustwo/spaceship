@@ -1238,6 +1238,14 @@ SERVICE("fsp-srv", fsp_srv) {
     case 18: ipc_return_object(resp, open_host_fs("sdcard")); break;
     case 22: break;  // CreateSaveDataFileSystem
     case 51: case 53: {  // OpenSaveDataFileSystem(space, attribute)
+        uint64_t program = IN(uint64_t, 0x8);  // attribute.program_id (0: this game)
+        if (program && title_now() && program != title_now()->title_id) {
+            // another game's save (Pikmin 3 Deluxe looks for its demo's, to offer an import): not there
+            static int nlog;
+            if (nlog++ < 4) LOG("[fs] save of %016llx asked for: not there\n", (unsigned long long)program);
+            resp->result = MAKE_RESULT(2, 1002);  // (TargetNotFound)
+            break;
+        }
         uint8_t type = IN(uint8_t, 0x8 + 0x18);  // attribute.type
         char sub[64];
         snprintf(sub, sizeof sub, "save_%u", type);
