@@ -284,9 +284,10 @@ void bubble(ImDrawList *dl, ImVec2 c, float r, int title, Stage stage, float lit
 }
 
 // ------------------------------------------------------------------ the ground
-// A picture of the game's own behind the start screen, where one is known (none yet for Pikmin 3: drawn leaves)
-static const struct { const char *file; uint64_t hash; ImVec4 uv; } k_ground[TITLE_COUNT] = {
-    {NULL, 0, ImVec4(0, 0, 1, 1)},
+// Liftoff 1: the leaves around Pikmin 1's title; Liftoff 2: the maple leaves of Pikmin 2's
+static const struct { const char *file; uint64_t hash; ImVec4 uv; } k_ground[TITLE_COUNT] = {  // (TITLE_PIKMIN1, 2)
+    {"title", 0x6b81712e99a8f2d0ull, ImVec4(0.04f, 0.08f, 0.96f, 0.90f)},
+    {"Title", 0xd26f0399716387b0ull, ImVec4(0.06f, 0.13f, 0.95f, 0.93f)},
 };
 static struct { uint64_t id; int w, h; std::vector<uint8_t> px; std::atomic<int> state; } g_ground[TITLE_COUNT];
 static std::thread g_readers[TITLE_COUNT];  // (state: 0 not asked, 1 being read, 2 read, 3 on the GPU or not there)
@@ -315,7 +316,7 @@ static std::vector<uint8_t> har_file(const std::string &base, uint64_t hash) {
 
 void load_ground(int i) {
     if (i < 0 || i >= TITLE_COUNT || g_ground[i].state || getenv("LARECOMP_NO_GAME_ART")) return;  // (test: none set up)
-    if (!k_ground[i].file) { g_ground[i].state = 3; return; }
+    if (!k_ground[i].file) { g_ground[i].state = 3; return; }  // (none known: Liftoff 3)
     g_ground[i].state = 1;
     std::string base = std::string(title_root(i)) + "/romfs/data/texture_replace/" + k_ground[i].file;
     if (g_readers[i].joinable()) g_readers[i].join();
@@ -344,14 +345,14 @@ void upload() {
 }
 
 static ImU32 season(int title, float k, float light, float a) {  // a leaf's color: k 0 - 1 picks it
-    if (title == TITLE_PIKMIN3) return rgba(mix(0.16f, 0.50f, k) * light, mix(0.42f, 0.78f, k) * light, mix(0.10f, 0.22f, k) * light, a);
+    if (title == TITLE_PIKMIN1) return rgba(mix(0.16f, 0.50f, k) * light, mix(0.42f, 0.78f, k) * light, mix(0.10f, 0.22f, k) * light, a);
     static const ImVec4 c[4] = {{0.78f, 0.13f, 0.12f, 1}, {0.90f, 0.36f, 0.12f, 1}, {0.92f, 0.66f, 0.18f, 1}, {0.56f, 0.10f, 0.12f, 1}};
     const ImVec4 &v = c[(int)(k * 3.99f)];
     return rgba(v.x * light, v.y * light, v.z * light, a);
 }
 
 static void one_ground(ImDrawList *dl, ImVec2 ds, int i, float a) {
-    bool green = i == TITLE_PIKMIN3;
+    bool green = i == TITLE_PIKMIN1;
     float t = (float)ImGui::GetTime();
     ImU32 soil0 = green ? rgba(0.10f, 0.12f, 0.06f, a) : rgba(0.19f, 0.11f, 0.06f, a);
     ImU32 soil1 = green ? rgba(0.05f, 0.07f, 0.03f, a) : rgba(0.10f, 0.05f, 0.03f, a);
@@ -410,7 +411,7 @@ void backdrop(ImDrawList *dl, ImVec2 ds, int title) {
         float period = mix(13, 22, rnd(i * 9 + 400)), ph = fmodf(f / period + rnd(i * 9 + 401), 1);
         float x = ds.x * rnd(i * 9 + 402 + (int)(f / period + rnd(i * 9 + 401)) * 77) + 60 * k * sinf(ph * 9 + i);
         float s = mix(9, 16, rnd(i * 9 + 403)) * k, turn = ph * 7 + i + 0.6f * sinf(ph * 11);
-        sprite(dl, title == TITLE_PIKMIN3 ? T_LEAF : T_MAPLE, ImVec2(x, mix(-30 * k, ds.y + 30 * k, ph)), s, turn,
+        sprite(dl, title == TITLE_PIKMIN1 ? T_LEAF : T_MAPLE, ImVec2(x, mix(-30 * k, ds.y + 30 * k, ph)), s, turn,
                season(title, rnd(i * 9 + 404), 0.95f, 0.9f));
     }
 }

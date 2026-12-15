@@ -1089,7 +1089,7 @@ static void fill_state(Cpu *c) {
     *(uint64_t *)(s + 8) = b;
     {   // Skip movies (Start or A while one plays: runtime/hle/movie.c), on the buttons the game gets
         extern void movie_skip_frame(uint64_t buttons);
-        movie_skip_frame(b);
+        if (g_guest.a32) movie_skip_frame(b);  // (Pikmin 1 and 2 skip their own: runtime/hle/game.c)
     }
     extern _Atomic uint64_t g_input_buttons;
     g_input_buttons = b;
