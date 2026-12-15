@@ -33,7 +33,7 @@
 typedef struct { uint64_t fp; uint32_t w, h; int cw, ch, cols; const char *name; } Sheet;
 static const Sheet k_sheets[] = {
     {0x1cff21703d18bed5ull, 512, 1024, 82, 55, 6, "picture_font_S"},
-    {0, 1024, 1024, 111, 76, 9, "picture_font"},  // (its fingerprint: not seen uploaded yet - logged when it is)
+    {0x09a28e8a98c1ff9dull, 1024, 1024, 111, 76, 9, "picture_font"},  // (the pause menu's Control Guide's)
 };
 #define N_SHEETS ((int)(sizeof k_sheets / sizeof *k_sheets))
 
