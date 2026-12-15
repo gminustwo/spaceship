@@ -300,7 +300,10 @@ NVN(nvnMemoryPoolFinalize) {
         backend_pool_finalized(p->storage, p->size, p->flags);
         free(p->pages);
         free(p->cmd_shadow);  // (as the pool's own memory: the game is done with its lists)
-        free(p);
+        // The record itself stays, emptied (a few dozen bytes a pool): a texture made in it may still point at it
+        // (a 32-bit game's textures are shared, never freed: texture_shared) - freed, its flags and page table were
+        // whatever came to be there
+        p->pages = NULL, p->cmd_shadow = NULL, p->flags &= ~(uint32_t)NVN_POOL_VIRTUAL;
     }
     SET_HOST(A(0), 0);
 }
@@ -569,6 +572,11 @@ static NvnTexture *texture_shared(uint64_t b) {
         memcpy(g_tshare[j].key, key, sizeof key);
         g_tshare[j].t = t;
         if (++g_tshare_n % 1000 == 0) LOG("[nvn] %zu different textures\n", g_tshare_n);
+    } else if (pool && HOST(NvnPool, pool)) {
+        // (the same memory under a new pool: the game finalized the one the texture was made in and made another
+        // there - the texture goes with the new one; the old one's page table and flags were read after it was freed,
+        // crashing the Formidable Oak's first frames)
+        t->pool = HOST(NvnPool, pool);
     }
     pthread_mutex_unlock(&g_tshare_lock);
     return t;
@@ -759,13 +767,72 @@ NVN(nvnSamplerBuilderGetMaxAnisotropy) { RETF(SB->max_aniso); }
 NVN(nvnSamplerBuilderGetReductionFilter) { RET(SB->reduction); }
 NVN(nvnSamplerBuilderGetLodSnap) { RETF(0); }
 
+// The live samplers' descriptions. nvnSamplerCompare is handed sampler builders too: Pikmin 3 Deluxe fills one in and
+// compares it with the samplers it has, to reuse an equal one (on the Switch both hold the same packed state) - a
+// builder's own first bytes (its device, or the stack's leftovers) are no pointer to a description, and read as one
+// they crashed loading the Formidable Oak. A pointer not in this set is a builder.
+static pthread_mutex_t smp_lock = PTHREAD_MUTEX_INITIALIZER;
+static uintptr_t *smp_set;  // (open addressing; 0 empty, 1 removed)
+static size_t smp_cap, smp_used;
+static size_t smp_slot(uintptr_t p, size_t cap) { return (size_t)((p >> 4) * 0x9E3779B97F4A7C15ull) & (cap - 1); }
+static void smp_put(uintptr_t p) {
+    pthread_mutex_lock(&smp_lock);
+    if ((smp_used + 1) * 2 > smp_cap) {  // (grown, the removed slots dropped)
+        size_t cap = smp_cap ? smp_cap * 2 : 1024;
+        uintptr_t *t = calloc(cap, sizeof *t);
+        smp_used = 0;
+        for (size_t i = 0; i < smp_cap; i++)
+            if (smp_set[i] > 1) {
+                size_t k = smp_slot(smp_set[i], cap);
+                while (t[k]) k = (k + 1) & (cap - 1);
+                t[k] = smp_set[i], smp_used++;
+            }
+        free(smp_set), smp_set = t, smp_cap = cap;
+    }
+    size_t k = smp_slot(p, smp_cap);
+    while (smp_set[k] > 1) k = (k + 1) & (smp_cap - 1);
+    if (!smp_set[k]) smp_used++;
+    smp_set[k] = p;
+    pthread_mutex_unlock(&smp_lock);
+}
+static bool smp_has_locked(uintptr_t p, size_t *at) {
+    if (!smp_cap || p <= 1) return false;
+    for (size_t k = smp_slot(p, smp_cap), n = 0; smp_set[k] && n < smp_cap; k = (k + 1) & (smp_cap - 1), n++)
+        if (smp_set[k] == p) { if (at) *at = k; return true; }
+    return false;
+}
+static void smp_drop(uintptr_t p) {
+    pthread_mutex_lock(&smp_lock);
+    size_t k;
+    if (smp_has_locked(p, &k)) smp_set[k] = 1;
+    pthread_mutex_unlock(&smp_lock);
+}
+// A sampler's description, or a builder's made into one (in *tmp)
+static const NvnSamplerDesc *smp_or_builder(uint64_t guest, NvnSamplerDesc *tmp) {
+    uintptr_t p = (uintptr_t)*(const uint64_t *)(uintptr_t)guest;
+    pthread_mutex_lock(&smp_lock);
+    bool live = smp_has_locked(p, NULL);
+    pthread_mutex_unlock(&smp_lock);
+    if (live) return (const NvnSamplerDesc *)p;
+    static int said;
+    if (said++ < 3) LOG("[nvn] nvnSamplerCompare given a sampler builder (%#llx): compared by its settings\n", (unsigned long long)guest);
+    sampler_desc((const SamplerBuilder *)(uintptr_t)guest, tmp);
+    return tmp;
+}
+
 NVN(nvnSamplerInitialize) {
     NvnSamplerDesc *d = calloc(1, sizeof *d);  // (zeroed: nvnSamplerCompare compares the description byte for byte)
     sampler_desc((const SamplerBuilder *)AP(1), d);
     SET_HOST(A(0), d);
+    smp_put((uintptr_t)d);
     RET(1);
 }
-NVN(nvnSamplerFinalize) { free(HOST(NvnSamplerDesc, A(0))); SET_HOST(A(0), 0); }
+NVN(nvnSamplerFinalize) {
+    NvnSamplerDesc *d = HOST(NvnSamplerDesc, A(0));
+    if (d) smp_drop((uintptr_t)d);
+    free(d);
+    SET_HOST(A(0), 0);
+}
 NVN(nvnSamplerSetDebugLabel) { (void)c; }
 #define SMP HOST(NvnSamplerDesc, A(0))
 NVN(nvnSamplerGetMinMagFilter) { *(uint32_t *)AP(1) = SMP->min_filter; *(uint32_t *)AP(2) = SMP->mag_filter; }
@@ -781,8 +848,9 @@ NVN(nvnSamplerGetReductionFilter) { RET(SMP->reduction); }
 // The descriptions only: the renderer's own pointer after them differs between equal samplers
 #define SAMPLER_DESC_BYTES offsetof(NvnSamplerDesc, backend)
 NVN(nvnSamplerCompare) {
-    const NvnSamplerDesc *a = HOST(NvnSamplerDesc, A(0)), *b = HOST(NvnSamplerDesc, A(1));
-    RET(a == b || (a && b && memcmp(a, b, SAMPLER_DESC_BYTES) == 0));
+    NvnSamplerDesc ta, tb;
+    const NvnSamplerDesc *a = smp_or_builder(A(0), &ta), *b = smp_or_builder(A(1), &tb);
+    RET(a == b || memcmp(a, b, SAMPLER_DESC_BYTES) == 0);
 }
 NVN(nvnSamplerGetDebugID) { RET(A(0)); }
 
