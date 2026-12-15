@@ -61,8 +61,10 @@ typedef struct { struct { uint64_t a, lr, x0; } e[96]; unsigned n; } Ring;
 static __thread Ring ring_t;
 #define ring (ring_t.e)
 #define ring_n (ring_t.n)
+static bool g_ring_only;  // (CALLRING without the profiler itself: entries go no further)
 void callring_init(void) {
-    g_callring = getenv("LARECOMP_CALLRING") != NULL;
+    g_callring = getenv("LARECOMP_CALLRING") != NULL || getenv("LARECOMP_FN32_ARGS") != NULL;
+    g_ring_only = !getenv("LARECOMP_FNPROF") && !getenv("LARECOMP_FNPROF_BT");
     if (g_callring) g_fnprof = 1;
 }
 void callring_dump(void) {
@@ -114,7 +116,7 @@ void fnprof_hit(uint64_t a, uint64_t lr, uint64_t x0) {
         if (!ring_n) { KThread *t = kernel_current_thread(); if (t) t->callring = &ring_t; }
         unsigned i = ring_n++ % 96;
         ring[i].a = a, ring[i].lr = lr, ring[i].x0 = x0;
-        if (!getenv("LARECOMP_FNPROF") && !getenv("LARECOMP_FNPROF_BT")) return;
+        if (g_ring_only) return;
     }
     if (a == cap_fn && cap_left > 0) {
         cap_left--;

@@ -923,6 +923,8 @@ void input_frame(uint64_t frame) {
         if (wheel_frames[i] && !--wheel_frames[i]) { keys_down[i ? BIND_WHEEL_DOWN : BIND_WHEEL_UP] = 0; recompute_keyboard(); }
     host_test_frame(frame);
     motion_frame(frame);  // (LARECOMP_GYRO_TEST)
+    extern void debug_peek32_frame(uint64_t frame);
+    debug_peek32_frame(frame);
     const char *spec = getenv("LARECOMP_INPUT");
     if (!spec) return;
     {   // LARECOMP_INPUT_CLOCK=<hz>: the script's frames are 1/<hz> s since the first frame, not presented frames

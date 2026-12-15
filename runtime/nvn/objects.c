@@ -285,10 +285,14 @@ NVN(nvnMemoryPoolInitialize) {
 }
 NVN(nvnMemoryPoolFinalize) {
     NvnPool *p = HOST(NvnPool, A(0));
+    if (pool_log() || getenv("LARECOMP_LOG_POOL_FINALIZE"))
+        LOG("[pool] finalize guest %llx (%llx +%llx) from %llx\n", (unsigned long long)A(0), p ? (unsigned long long)p->storage : 0,
+            p ? (unsigned long long)p->size : 0, (unsigned long long)(g_guest.a32 ? c->r[14] : c->x[30]));
     if (nvn_live_take(p, "memory pool", A(0))) {
         if (pool_log()) LOG("[pool] finalize %llx +%llx\n", (unsigned long long)p->storage, (unsigned long long)p->size);
         backend_pool_finalized(p->storage, p->size, p->flags);
         free(p->pages);
+        free(p->cmd_shadow);  // (as the pool's own memory: the game is done with its lists)
         free(p);
     }
     SET_HOST(A(0), 0);
@@ -340,6 +344,27 @@ NVN(nvnBufferBuilderGetMemoryOffset) { RET(G(uint64_t, A(0), 0x10)); }
 NVN(nvnBufferBuilderGetSize) { RET(G(uint64_t, A(0), 0x18)); }
 NVN(nvnBufferInitialize) {
     uint64_t pool = G(uint64_t, A(1), 8), off = G(uint64_t, A(1), 0x10);
+    if (!pool || !HOST(NvnPool, pool)) {  // (a pool finalized, or none: the game gets no buffer)
+        static int nlog;
+        if (nlog++ < 8)
+            LOG("[nvn] BufferInitialize %llx: no memory pool (builder pool %llx offset %llx size %llx) from %llx\n",
+                (unsigned long long)A(0), (unsigned long long)pool, (unsigned long long)off,
+                (unsigned long long)G(uint64_t, A(1), 0x18), (unsigned long long)(g_guest.a32 ? c->r[14] : c->x[30]));
+        if (g_guest.a32 && nlog <= 2) {  // (the code addresses on the stack: who asked)
+            char line[1024];
+            int n = 0;
+            for (uint32_t o = 0; o < 0x200 && n < 900; o += 4) {
+                uint32_t w = *(uint32_t *)g2h(c->r[13] + o);
+                if (w >= 0x200000 && w < 0x2200000 + 0xb58000) n += snprintf(line + n, sizeof line - n, " sp+%x:%x", o, w);
+            }
+            LOG("[nvn]   stack code addresses:%s\n", line);
+            extern void debug_peek32(void);
+            debug_peek32();
+        }
+        memset(AP(0), 0, 0x28);
+        RET(0);
+        return;
+    }
     G(uint64_t, A(0), 0) = HOST(NvnPool, pool)->storage + off;
     G(uint64_t, A(0), 8) = pool;
     G(uint64_t, A(0), 0x10) = off;

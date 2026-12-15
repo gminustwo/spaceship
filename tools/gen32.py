@@ -301,6 +301,9 @@ def analyze(m, entry, seen, tables, entries, live_in, flagret):
         if st:
             if st[0] == 'fcmp':
                 lastf = (1 if st[3] else 0) if i.cond == 14 else None
+                # (a vmrs read straight from the compared values: another compare after it replaces them - its flags
+                # are needed then, as vcmp a; vmrs; vcmp b; movmi; vmrs; vselgt does)
+                if last is not None and last[0] == 'vmrs' and last[1]: last = None
             else:
                 last = st if i.cond == 14 else None
         elif i.writes & NZCV: last = None

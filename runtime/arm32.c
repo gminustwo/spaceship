@@ -276,3 +276,29 @@ void arm32_log_stack(const Cpu *c) {
     }
     fprintf(stderr, "\n");
 }
+
+// (debug, a 32-bit game) LARECOMP_PEEK32=<hex>[+<off>]*[:<off>],...: 24 words at each place, following pointers
+// (+<off>: the word there is the next address; :<off> an offset from it); logged when a problem is found and, with
+// LARECOMP_PEEK32_EVERY=<frames>, every so many frames
+void debug_peek32(void) {
+    const char *pk = getenv("LARECOMP_PEEK32");
+    if (!pk || !g_guest.a32) return;
+    char buf[256], line[512];
+    snprintf(buf, sizeof buf, "%s", pk);
+    for (char *tok = buf; tok && *tok;) {
+        char *end = strchr(tok, ',');
+        if (end) *end = 0;
+        uint32_t a = (uint32_t)strtoul(tok, &tok, 16);
+        while (*tok == '+') { uint32_t o = (uint32_t)strtoul(tok + 1, &tok, 16); a = *(uint32_t *)g2h(a + o); }
+        if (*tok == ':') a += (uint32_t)strtoul(tok + 1, &tok, 16);
+        int n = 0;
+        for (int k = 0; k < 24; k++) n += snprintf(line + n, sizeof line - n, " %x", *(uint32_t *)g2h(a + 4 * k));
+        LOG("[peek] at %x:%s\n", a, line);
+        tok = end ? end + 1 : NULL;
+    }
+}
+void debug_peek32_frame(uint64_t frame) {
+    static int every = -1;
+    if (every < 0) every = getenv("LARECOMP_PEEK32_EVERY") ? atoi(getenv("LARECOMP_PEEK32_EVERY")) : 0;
+    if (every > 0 && frame % (uint64_t)every == 0) debug_peek32();
+}
