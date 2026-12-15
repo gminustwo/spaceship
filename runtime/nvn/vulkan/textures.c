@@ -199,7 +199,10 @@ static bool tex_scalable(const NvnTexture *t) {
     static int no_scale = -1;
     if (no_scale < 0) no_scale = getenv("LARECOMP_NO_SCALE") != NULL;
     if (no_scale) return false;
-    if (t->target != 1 || t->samples > 1 || !(t->flags & 8) || t->width < 32 || t->height < 16) return false;
+    // (render targets are compressible, flag 8; the window's own textures, DISPLAY (1), aren't always: Pikmin 3 Deluxe
+    // copies its finished 1280x720 picture into them with one draw, and unscaled that copy took the picture back down
+    // to 720p - and its menus, drawn into a layer that never counted as presented, were stretched across a wide window)
+    if (t->target != 1 || t->samples > 1 || !(t->flags & 9) || t->width < 32 || t->height < 16) return false;
     static int small = -1;
     if (small < 0) small = getenv("LARECOMP_SCALE_SMALL") != NULL;
     if (t->width < 480 && !small) return false;
