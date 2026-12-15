@@ -13,8 +13,8 @@ Status (2026-12-15):
 - Pikmin 1 and 2 boot and reach play (Pikmin 1: day 1 at The Impact Site; Pikmin 2: day 1 in the Valley of Repose), with
   sound, movies and saves; 60 to 144 fps with the pictures in between.
 - Pikmin 3 Deluxe boots, plays its movies and reaches play in its areas, with sound and saves; 4K, ultrawide screens
-  (the HUD at the window's sides), button prompts for the controller in use, and 60 fps with a picture between each two
-  of the game's (its world steps 30 times a second; 90, 120 and 144 show 60 for now). Cheats: stop the clock.
+  (the HUD at the window's sides), button prompts for the controller in use, and 60, 90, 120 or 144 fps with pictures
+  between the game's (its world steps 30 times a second). Cheats: stop the clock.
 
 The start screen has a bubble for each game: its number is spelled in flowers when it's ready to play, in buds when its
 game code needs building again, in leaves until you add your own game files.
