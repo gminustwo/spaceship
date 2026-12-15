@@ -98,7 +98,7 @@ int p3prompts_sheet(const uint8_t *level0, uint64_t size, uint32_t w, uint32_t h
     // each decoded as BC3 to build/p3font_<fingerprint>.bmp - finding the big font's sheet
     static int nlog;
     const char *e = ENV("LARECOMP_P3_FONT_LOG");
-    if (e && format == (uint32_t)strtoul(e, NULL, 16) && nlog++ < 40) {
+    if (e && (*e == '*' || format == (uint32_t)strtoul(e, NULL, 16)) && nlog++ < 60) {  // (*: any format)
         LOG("[prompts] %ux%u upload (format %#x), fingerprint %016llx\n", w, h, format, (unsigned long long)fp);
         uint8_t *blocks = malloc((size_t)wb * hb * 16);
         if (blocks) {

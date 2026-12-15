@@ -129,6 +129,7 @@ OTHER = {
     '_ZN2nn4time23StandardUserSystemClock14GetCurrentTimeEPNS0_9PosixTimeE': 'p',
     '_ZN2nn2pl22GetSharedFontLoadStateENS0_14SharedFontTypeE': 'i', '_ZN2nn2pl20GetSharedFontAddressENS0_14SharedFontTypeE': 'i',
     '_ZN2nn2pl17GetSharedFontSizeENS0_14SharedFontTypeE': 'i',
+    '_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE': 'pp',
     '_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj': 'pp', '_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj': 'pp',
     '_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyLeftStateERKj': 'pp', '_ZN2nn3hid12GetNpadStateEPNS0_17NpadHandheldStateERKj': 'pp',
     '_ZN2nn3hid12GetNpadStateEPNS0_17NpadJoyRightStateERKj': 'pp', '_ZN2nn3hid15GetNpadStyleSetERKj': 'p',
