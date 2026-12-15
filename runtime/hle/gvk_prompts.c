@@ -228,28 +228,47 @@ static SDL_Surface *game_picture(uint64_t hash) {
     return s;
 }
 
+// Pictures drawn for a 4K screen: a page (the game's own picture, made for 1080p) twice its size with the buttons drawn
+// sharp in it at that size; a button PROMPT_PX square.
+#define PROMPT_PX 512
+#define PAGE_PX 3840  // (a page's width at least)
+
 static bool page_draw(int i, ModImage *m) {
     GaSpec s[12];
     bool on[12];
     page_specs(i, s, on);
     SDL_Surface *g = game_picture(k_pages[i].hash);
     if (!g) return false;
+    int K = g->w < PAGE_PX ? (PAGE_PX + g->w - 1) / g->w : 1;  // (the page's coordinates below are the 1080p picture's)
+    if (K > 1) {
+        SDL_Surface *big = SDL_ScaleSurface(g, g->w * K, g->h * K, SDL_SCALEMODE_LINEAR);
+        if (big && big->format != SDL_PIXELFORMAT_ABGR8888) {
+            SDL_Surface *c = SDL_ConvertSurface(big, SDL_PIXELFORMAT_ABGR8888);
+            SDL_DestroySurface(big);
+            big = c;
+        }
+        if (big) SDL_DestroySurface(g), g = big;
+        else K = 1;
+    }
     for (int k = 0; k < 12; k++) {
         const Spot *p = &k_spots[k_pages[i].page][k];
         if (!on[k]) continue;
-        float X = p->x ? p->x : k_pages[i].x;
-        int r = (int)(p->r * 1.36f), h = (int)p->r + 1, w = 2 * r, x0 = (int)X - r, y0 = (int)p->y - h;
+        float X = (p->x ? p->x : k_pages[i].x) * K, Y = p->y * K, R = p->r * K;
+        int r = (int)(R * 1.36f), h = (int)R + K, w = 2 * r, x0 = (int)X - r, y0 = (int)Y - h;
         bool press = p->icon.shape == GA_STICK && p->icon.extra == 1;  // (an arrow above it, for the press)
-        int from = (int)(X + p->r + 7), up = press ? 10 : 3;  // (the bar goes on plain to the right of each: the old one's place is filled from there)
-        for (int y = y0 - up; y < y0 + 2 * h + 4; y++) {
+        int from = (int)(X + R + 7 * K), up = (press ? 10 : 3) * K;  // (the bar goes on plain to the right of each: the old one's place is filled from there)
+        for (int y = y0 - up; y < y0 + 2 * h + 4 * K; y++) {
+            if (y < 0 || y >= g->h) continue;
             uint8_t *row = (uint8_t *)g->pixels + (size_t)y * g->pitch;
-            for (int x = (int)(X - p->r - 4); x <= (int)(X + p->r + 4); x++) memcpy(row + x * 4, row + from * 4, 4);
+            for (int x = (int)(X - R - 4 * K); x <= (int)(X + R + 4 * K); x++)
+                if (x >= 0 && x < g->w && from < g->w) memcpy(row + x * 4, row + from * 4, 4);
         }
         GaButton b = {GB_GRAY, 0.5f, 0.5f, 0.5f, 1, -1, 0};
         uint8_t *px = malloc((size_t)w * 2 * h * 4);
         glyph_art_button(px, w, 2 * h, &b, &s[k], glyph_font());
         for (int y = 0; y < 2 * h; y++)
             for (int x = 0; x < w; x++) {
+                if (y0 + y < 0 || y0 + y >= g->h || x0 + x < 0 || x0 + x >= g->w) continue;
                 const uint8_t *q = px + ((size_t)y * w + x) * 4;
                 uint8_t *o = (uint8_t *)g->pixels + (size_t)(y0 + y) * g->pitch + (x0 + x) * 4;
                 int a = q[3], rest = o[3] * (255 - a) / 255, sum = a + rest;
@@ -269,8 +288,18 @@ bool prompt_draw(int i, const GaSpec *s, ModImage *m) {
     const Prompt *p = &k_prompts[i];
     GaButton b = {p->style, p->cx, p->cy, p->r, p->sx, p->extra == PE_TILT_UP ? GD_UP : p->extra == PE_TILT_DOWN ? GD_DOWN : -1,
                   p->extra == PE_ARROW && s->sym == GS_TEXT ? (p->icon.input == BIND_L ? -1 : 1) : 0};
-    int w = 256, h = 256;
+    int w = PROMPT_PX, h = PROMPT_PX;
     SDL_Surface *under = p->extra == PE_GLOW ? game_picture(p->hash) : NULL;
+    if (under && under->h < PROMPT_PX) {  // (its rays: scaled up to the button's size)
+        int k = (PROMPT_PX + under->h - 1) / under->h;
+        SDL_Surface *big = SDL_ScaleSurface(under, under->w * k, under->h * k, SDL_SCALEMODE_LINEAR);
+        if (big && big->format != SDL_PIXELFORMAT_ABGR8888) {
+            SDL_Surface *c = SDL_ConvertSurface(big, SDL_PIXELFORMAT_ABGR8888);
+            SDL_DestroySurface(big);
+            big = c;
+        }
+        if (big) SDL_DestroySurface(under), under = big;
+    }
     if (under) w = under->w, h = under->h;
     else if (p->extra == PE_GLOW) return false;
     uint8_t *px = malloc((size_t)w * h * 4);
