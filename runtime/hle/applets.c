@@ -30,3 +30,22 @@ HLE_FUNC("_ZN2nn3web19ShowOfflineHtmlPageEPNS0_26OfflineHtmlPageReturnValueERKNS
     LOG("[web] offline page \"%s\": not shown (no web applet)\n", url);
     c->x[0] = 0;
 }
+
+// nn::hid::ShowControllerSupport(ControllerSupportResultInfo *out, const ControllerSupportArg &arg) -> nn::Result: the
+// controller applet, connecting the players' controllers. Pikmin 3 Deluxe opens it from its pause menu's Play Co-op, and
+// the SDK's call waited on it forever (the game froze). Only player 1 is connected here (runtime/hle/input.c), so:
+// as if the player backed out of the applet - canceled (nn::hid::ResultControllerSupportCanceled, 202-3101); with one
+// player asked for, that player confirmed (out: the count 1, controller No. 1).
+HLE_FUNC("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE",
+         hid_show_controller_support) {
+    uint8_t *out = (uint8_t *)(uintptr_t)c->x[0];
+    const uint8_t *arg = (const uint8_t *)(uintptr_t)c->x[1];
+    int min = arg ? (int8_t)arg[0] : 1, max = arg ? (int8_t)arg[1] : 1;
+    bool one = min <= 1;
+    if (out) {
+        memset(out, 0, 8);
+        out[0] = one ? 1 : 0;  // (player count; then the NpadIdType picked, 0 = No. 1)
+    }
+    LOG("[applet] controller applet (players %d..%d): %s\n", min, max, one ? "player 1 confirmed" : "canceled (only player 1 is connected)");
+    c->x[0] = one ? 0 : (3101u << 9 | 202u);
+}

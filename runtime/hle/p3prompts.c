@@ -33,7 +33,7 @@
 typedef struct { uint64_t fp; uint32_t w, h; int cw, ch, cols; const char *name; } Sheet;
 static const Sheet k_sheets[] = {
     {0x1cff21703d18bed5ull, 512, 1024, 82, 55, 6, "picture_font_S"},
-    {0, 1024, 1024, 111, 76, 9, "picture_font"},  // (its fingerprint: not seen uploaded yet - logged when it is)
+    {0x09a28e8a98c1ff9dull, 1024, 1024, 111, 76, 9, "picture_font"},  // (the pause menu's Control Guide's)
 };
 #define N_SHEETS ((int)(sizeof k_sheets / sizeof *k_sheets))
 
@@ -98,7 +98,7 @@ int p3prompts_sheet(const uint8_t *level0, uint64_t size, uint32_t w, uint32_t h
     // each decoded as BC3 to build/p3font_<fingerprint>.bmp - finding the big font's sheet
     static int nlog;
     const char *e = ENV("LARECOMP_P3_FONT_LOG");
-    if (e && format == (uint32_t)strtoul(e, NULL, 16) && nlog++ < 40) {
+    if (e && (*e == '*' || format == (uint32_t)strtoul(e, NULL, 16)) && nlog++ < 60) {  // (*: any format)
         LOG("[prompts] %ux%u upload (format %#x), fingerprint %016llx\n", w, h, format, (unsigned long long)fp);
         uint8_t *blocks = malloc((size_t)wb * hb * 16);
         if (blocks) {

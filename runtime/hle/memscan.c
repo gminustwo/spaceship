@@ -325,6 +325,9 @@ static void narrow(int bytes, uint32_t v) {
         nar_n = k;
     }
     LOG("[scan] narrowing (%d-byte) to %u: %zu left\n", bytes, v, nar_n);
+    FILE *all = nar_n < 100000 ? fopen("build/narrow.txt", "w") : NULL;  // (every one left, an address a line)
+    for (size_t i = 0; all && i < nar_n; i++) fprintf(all, "%llx\n", (unsigned long long)(HEAP_BASE + (uint64_t)nar_at[i] * bytes));
+    if (all) fclose(all);
     for (size_t i = 0; i < nar_n && i < 40; i++) {
         uint64_t q = HEAP_BASE + (uint64_t)nar_at[i] * bytes;
         LOG("[scan]   at %llx\n", (unsigned long long)q);

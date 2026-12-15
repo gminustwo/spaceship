@@ -5809,8 +5809,68 @@ static bool shows_movie(Prog *pr);
 // What ui_boxed last made of a draw: 0 not the game's 2D (the scene, a composite), 1 its 2D over the whole 16:9
 // screen (a backdrop, a fade), 2 other 2D
 static int g_ui_kind;
+// Pikmin 3 Deluxe's menus over play (the pause menu, the KopPad) draw their backdrop with this shader, and play never
+// does: their frames (and the next, whose HUD comes before it) keep the 2D in the 16:9 middle (p3_hud_spread)
+static uint64_t p3_menu_frame = ~0ull;
+static bool p3_hud_spread(void) {
+    extern const char *game_level_name(void);
+    const char *place = game_level_name();
+    uint64_t f = renderer_present_count();
+    return strcmp(place, "-") && strcmp(place, "the title") && !(p3_menu_frame == f || p3_menu_frame + 1 == f);
+}
+// Where a Pikmin 3 2D draw is in its 16:9 layout (+-640 by +-360): its corners (first attribute) through its pane's
+// matrix (the first constant buffer, rows at [16..27]), averaged. A unit square's corners (a pane drawn from its own
+// rectangle, elsewhere in the buffer) give the pane's origin, its middle; text and rings have their own corners.
+static void p3_pane_at(CmdRec *r, bool indexed, const float *m, float *ox, float *oy) {
+    float sx = 0, sy = 0;
+    int n = 0;
+    bool unit = true;
+    for (uint32_t j = 0; j < (uint32_t)r->x[2] && j < 64; j++) {
+        uint32_t v = (uint32_t)r->x[1] + j;
+        if (indexed) {
+            const uint8_t *ib = (const uint8_t *)(uintptr_t)r->x[3];
+            uint32_t it = (uint32_t)r->x[1];
+            if (!ib) break;
+            v = (it == 0 ? ib[j] : it == 1 ? ((const uint16_t *)ib)[j] : ((const uint32_t *)ib)[j]) + (uint32_t)(int32_t)r->x[4];
+        }
+        float a[4];
+        if (!cpu_attr(0, v, 0, 0, a)) { n = 0; break; }
+        if (a[0] < -0.01f || a[0] > 1.01f || a[1] < -0.01f || a[1] > 1.01f) unit = false;
+        sx += m[16] * a[0] + m[17] * a[1] + m[19];
+        sy += m[20] * a[0] + m[21] * a[1] + m[23];
+        n++;
+    }
+    if (unit || !n) *ox = m[19], *oy = m[23];
+    else *ox = sx / (float)n, *oy = sy / (float)n;
+}
+// The side a Pikmin 3 HUD piece goes to (-1, 0, 1). A piece with no pane matrix (text, the captains' health dots)
+// goes with its neighbours in the frame's order of HUD draws - the previous frame's, the same pieces in the same
+// order: the side of the nearest placed piece before and after it, the one at a side when the other is the middle
+// (the juice's count comes between the sun meter and the bottle; the health dots before the captains' portraits).
+static int p3_hud_side(bool placed, int side) {
+    enum { N = 1024 };
+    static int8_t cur[N], prev[N];  // (the frame's pieces: their side, or 2 for one placed by its neighbours)
+    static int ncur, nprev;
+    static uint64_t frame = ~0ull;
+    uint64_t f = renderer_present_count();
+    if (f != frame) {
+        memcpy(prev, cur, sizeof prev), nprev = ncur;
+        ncur = 0, frame = f;
+    }
+    int i = ncur;
+    if (ncur < N) cur[ncur++] = placed ? (int8_t)side : 2;
+    if (placed) return side;
+    int before = 2, after = 2;
+    for (int k = i - 1; k >= 0 && k < nprev; k--) if (prev[k] != 2) { before = prev[k]; break; }
+    for (int k = i + 1; k < nprev; k++) if (prev[k] != 2) { after = prev[k]; break; }
+    if (before == 2 && i > 0) for (int k = i - 1; k >= 0; k--) if (cur[k] != 2) { before = cur[k]; break; }  // (this frame's)
+    if (before == 2) return after == 2 ? 0 : after;
+    if (after == 2 || before == after) return before;
+    return before == 0 ? after : after == 0 ? before : before;
+}
 static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     g_ui_kind = 0;
+    if (g_guest.a32 && g_cur_fs_hash == 0xe26e23551a29d06bull) p3_menu_frame = renderer_present_count();
     if (!(fabsf(pass_sx - pass_sy) > 0.01f * pass_sy && st.rt.ncolor && st.rt.color[0] &&
           renderer_texture_presented(st.rt.color[0]))) {
         if (g_debug_frame && fabsf(pass_sx - pass_sy) > 0.01f * pass_sy)
@@ -6698,6 +6758,26 @@ static void draw_(CmdRec *r, bool indexed) {
         float tw = place == HUD_21_9 ? fminf((float)pw, bh * 21 / 9) : (float)pw;  // (the width the HUD spans)
         hud_far = floorf((tw - bw) * 0.5f);
         if (visor_film(g_cur_fs_hash)) hud_k = (float)pw / bw;
+        else if (g_guest.a32) {
+            // Pikmin 3 Deluxe in play: the HUD's pieces in the 16:9 layout's outer thirds (+-640: its sides) go out
+            // to the window's sides whole, the middle third's stay - groups at a side (the captains and their health,
+            // the spray counts, the squad's numbers and the radar) move together. Where a piece is: p3_pane_at. The
+            // top's sun meter, across most of the width, stays as it is (the juice beside it goes). Menus over play
+            // stay in the middle (p3_hud_spread).
+            if (place != HUD_MIDDLE && hud_far >= 1 && st.ubuf[0][0].addr && st.ubuf[0][0].size >= 96 && p3_hud_spread()) {
+                // (a draw whose buffer holds no pane matrix there - text, the captains' health rings: its [26], [27]
+                // aren't the layout's depth - goes with the piece drawn before it, the one it belongs to)
+                const float *m = (const float *)(uintptr_t)st.ubuf[0][0].addr;
+                float x = 0, y = 0;
+                bool pane = fabsf(m[26] - 1) < 0.01f && fabsf(m[27] + 989.09f) < 2;
+                if (pane) p3_pane_at(r, indexed, m, &x, &y);
+                int side = p3_hud_side(pane, pane ? (y > 280 && x < 480 ? 0 : x < -213 ? -1 : x > 213 ? 1 : 0) : 0);
+                hud_dx = side * hud_far;
+                if (g_debug_frame)
+                    LOG("[draw]   p3 HUD piece%s at %.0f, %.0f: %s\n", pane ? "" : " (with the one before)", x, y,
+                        side < 0 ? "left" : side > 0 ? "right" : "middle");
+            }
+        }
         else if (on_glass()) {}  // (in the box, every draw of it alike)
         else if (place != HUD_MIDDLE && hud_far >= 1 && game_in_play()) {
             if (helmet_frame(r)) hud_k = tw / bw;
