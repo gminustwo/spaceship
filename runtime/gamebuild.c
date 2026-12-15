@@ -356,7 +356,9 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
         t.cc, t.zig ? " cc" : "", o->jobs);
 
     // 1. the generator, every module at once; their finished files are compiled while it goes on
-    static const struct { const char *name; uint64_t base; } mods[] = GAME_MODULES;
+    static const char *const mod_names[] = GAME_MODULE_NAMES;
+    struct { const char *name; uint64_t base; } mods[GAME_NMODULES];
+    for (int i = 0; i < GAME_NMODULES; i++) mods[i].name = mod_names[i], mods[i].base = game_module_base(i);
     Gen gens[GAME_NMODULES] = {0};
     char base[GAME_NMODULES][24];
     bool ok = true;

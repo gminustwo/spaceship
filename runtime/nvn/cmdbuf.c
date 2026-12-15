@@ -187,8 +187,13 @@ NVN(nvnCommandBufferBindPolygonState) { record_copy(c, CMD_BIND_POLYGON, 1, 4); 
 NVN(nvnCommandBufferBindVertexAttribState) { record_copy(c, CMD_BIND_VERTEX_ATTRIB, 2, (uint32_t)A(1) * 4); }
 NVN(nvnCommandBufferBindVertexStreamState) { record_copy(c, CMD_BIND_VERTEX_STREAM, 2, (uint32_t)A(1) * 8); }
 
+// NVNbufferRange {address, size}[n] copied into a record: a 32-bit game's addresses made the host's (rt.h g2h)
+static CmdRec *ranges_g2h(CmdRec *r, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) ((uint64_t *)r->extra)[2 * i] = g2h(((uint64_t *)r->extra)[2 * i]);
+    return r;
+}
 // (cmd, first, count, const NVNbufferRange*) and the single-binding forms
-NVN(nvnCommandBufferBindVertexBuffers) { record_copy(c, CMD_BIND_VERTEX_BUFFERS, 3, (uint32_t)A(2) * 16); }
+NVN(nvnCommandBufferBindVertexBuffers) { ranges_g2h(record_copy(c, CMD_BIND_VERTEX_BUFFERS, 3, (uint32_t)A(2) * 16), (uint32_t)A(2)); }
 NVN(nvnCommandBufferBindVertexBuffer) {
     Snap s = snap(c);
     CmdRec *r = record(c, CMD_BIND_VERTEX_BUFFERS, 16, &s);
@@ -196,14 +201,14 @@ NVN(nvnCommandBufferBindVertexBuffer) {
     memcpy(r->extra, &s.x[2], 16);
 }
 // (cmd, stage, first, count, const NVNbufferRange*)
-NVN(nvnCommandBufferBindUniformBuffers) { record_copy(c, CMD_BIND_UNIFORM_BUFFERS, 4, (uint32_t)A(3) * 16); }
+NVN(nvnCommandBufferBindUniformBuffers) { ranges_g2h(record_copy(c, CMD_BIND_UNIFORM_BUFFERS, 4, (uint32_t)A(3) * 16), (uint32_t)A(3)); }
 NVN(nvnCommandBufferBindUniformBuffer) {
     Snap s = snap(c);
     CmdRec *r = record(c, CMD_BIND_UNIFORM_BUFFERS, 16, &s);
     r->x[0] = s.x[1]; r->x[1] = s.x[2]; r->x[2] = 1;
     memcpy(r->extra, &s.x[3], 16);
 }
-NVN(nvnCommandBufferBindStorageBuffers) { record_copy(c, CMD_BIND_STORAGE_BUFFERS, 4, (uint32_t)A(3) * 16); }
+NVN(nvnCommandBufferBindStorageBuffers) { ranges_g2h(record_copy(c, CMD_BIND_STORAGE_BUFFERS, 4, (uint32_t)A(3) * 16), (uint32_t)A(3)); }
 NVN(nvnCommandBufferBindStorageBuffer) {
     Snap s = snap(c);
     CmdRec *r = record(c, CMD_BIND_STORAGE_BUFFERS, 16, &s);
@@ -259,7 +264,7 @@ NVN(nvnCommandBufferBindTransformFeedbackBuffers) {  // (first, count, NVNbuffer
     uint64_t first = c->x[1], n = c->x[2], ranges = c->x[3];
     for (uint64_t i = 0; i < n && i < 4; i++) {
         const uint64_t *br = ranges ? (const uint64_t *)(uintptr_t)(ranges + 16 * i) : NULL;
-        xfb_bind(c, first + i, br ? br[0] : 0, br ? br[1] : 0);
+        xfb_bind(c, first + i, br ? g2h(br[0]) : 0, br ? br[1] : 0);
     }
 }
 NVN(nvnCommandBufferBindTransformFeedbackBuffer) { xfb_log(c, "bind buffer"); xfb_bind(c, c->x[1], c->x[2], c->x[3]); }
@@ -297,10 +302,11 @@ NVN(nvnCommandBufferSetRenderTargets) {
     int n = (int)s.x[1];
     if (n > 8) n = 8;
     RtRec rt = {0};
-    const uint64_t *colors = (const uint64_t *)(uintptr_t)s.x[2], *views = (const uint64_t *)(uintptr_t)s.x[3];
+    uint64_t colors = s.x[2], views = s.x[3];  // (arrays of the game's pointers)
     for (int i = 0; i < n; i++) {
-        rt.tex[i] = colors && colors[i] ? (uint64_t)(uintptr_t)HOST(NvnTexture, colors[i]) : 0;
-        if (views && views[i]) { rt.has_view[i] = 1; memcpy(&rt.views[i], (void *)(uintptr_t)views[i], sizeof(NvnTextureView)); }
+        uint64_t col = colors ? gptr_i(colors, i) : 0, view = views ? gptr_i(views, i) : 0;
+        rt.tex[i] = col ? (uint64_t)(uintptr_t)HOST(NvnTexture, col) : 0;
+        if (view) { rt.has_view[i] = 1; memcpy(&rt.views[i], (void *)(uintptr_t)view, sizeof(NvnTextureView)); }
     }
     rt.depth = s.x[4] ? (uint64_t)(uintptr_t)HOST(NvnTexture, s.x[4]) : 0;
     if (s.x[5]) { rt.has_dview = 1; memcpy(&rt.dview, (void *)(uintptr_t)s.x[5], sizeof(NvnTextureView)); }

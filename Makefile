@@ -19,9 +19,10 @@ endif
 # cross build has its own generated-<arch>/ and build/<arch>/; SYSROOT is the target's root filesystem (headers, libs).
 # The games (runtime/title.c lists them too). GAME: the one `make`, `make gen` and the game library are for; its files
 # are in extracted/<game>/{exefs,romfs}. Pikmin 1 and 2 were built with the same SDK module: generated once for both.
-GAMES    := liftoff1 liftoff2
+GAMES    := liftoff1 liftoff2 liftoff3
 GAME     ?= liftoff1
-SDKGEN   := sdk14
+# Pikmin 3 is 32-bit code (tools/gen32.py), its own SDK (8.2.0)
+SDKGEN   := $(if $(filter liftoff3,$(GAME)),sdk8a32,sdk14)
 GEN      ?= generated
 ifeq ($(PLATFORM),linux)
 HOSTARCH := $(patsubst arm64,aarch64,$(shell uname -m))
@@ -193,7 +194,7 @@ endif
 # these files, a comment too, has every player recompile the game (minutes; longer on a Steam Deck) after updating.
 GAMELIB_SRCS := tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py \
                 tools/simd_c.py tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
-                runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
+                runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gen32.py tools/lifter32.py runtime/cpu32.h
 ifneq ($(WINDOWFLAG),)
 # (another guest window: libraries for different windows get different ids)
 GAMELIB_SRCS += tools/gen_window.py
@@ -219,7 +220,7 @@ all: $(EXE) $(if $(GEN_SRC),$(GAMELIB))
 
 # (a chunk marked on its first line - tools/patches.py LIGHT_BUILD - without the optimizer's IR passes, as the setup
 # builds it: runtime/gamebuild.c)
-$(B)/obj/%.o: $(GEN)/%.c runtime/cpu.h
+$(B)/obj/%.o: $(GEN)/%.c runtime/cpu.h runtime/cpu32.h
 	@mkdir -p $(dir $@)
 	@$(CC) $(GENFLAGS) $$(head -c 19 $< | grep -q '^// gamebuild: light' && echo -Xclang -disable-llvm-passes) -c $< -o $@
 
@@ -299,10 +300,18 @@ $(B)/imgui/imgui_impl_%.o: $(IMGUI)/backends/imgui_impl_%.cpp
 # Python: tools/venv (macOS, Linux: bin/python, Windows: Scripts/python.exe)
 PY := $(firstword $(wildcard tools/venv/bin/python) $(wildcard tools/venv/Scripts/python.exe))
 
+ifeq ($(GAME),liftoff3)
+# (32-bit: guest addresses are offsets into the window - main at 2 MB, the SDK at 34 MB: runtime/arm32.c layout_choose)
+gen: gen-sdk
+	cd tools && ../$(PY) gen32.py main ../extracted/$(GAME)/exefs/main 0x200000 ../$(GEN)/$(GAME)
+gen-sdk:
+	cd tools && ../$(PY) gen32.py sdk ../extracted/$(GAME)/exefs/sdk 0x2200000 ../$(GEN)/$(SDKGEN)
+else
 gen: gen-sdk
 	cd tools && ../$(PY) $(GENPY) main ../extracted/$(GAME)/exefs/main $(GUEST_WINDOW) ../$(GEN)/$(GAME) $(GENSIMD)
 gen-sdk:
 	cd tools && ../$(PY) $(GENPY) sdk ../extracted/$(GAME)/exefs/sdk $(SDK_BASE) ../$(GEN)/$(SDKGEN) --hle ../runtime/hle/hle_symbols.txt $(GENSIMD)
+endif
 # every game's code and library (`make gen-all`, then `make games`)
 gen-all:
 	$(foreach g,$(GAMES),$(MAKE) gen GAME=$(g) &&) true

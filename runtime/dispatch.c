@@ -14,7 +14,7 @@ static FnTable tables[GAME_NMODULES];
 
 // HLE stubs live at fake addresses HLE_BASE + 16*i
 #define MAX_HLE 4096
-typedef struct { const char *name; HostFn fn; } HleSlot;
+typedef struct { const char *name; HostFn fn; const char *sig; } HleSlot;  // (sig: a 32-bit game's, runtime/arm32.c)
 static HleSlot hle_slots[MAX_HLE];
 static int hle_count;
 
@@ -54,6 +54,13 @@ uint64_t hle_register(const char *name, HostFn fn) {
     if (hle_count == MAX_HLE) FATAL("too many HLE stubs\n");
     hle_slots[hle_count].name = strdup(name);
     hle_slots[hle_count].fn = fn;
+    if (g_guest.a32) {  // (a 32-bit game: only functions whose arguments are known can be called)
+        hle_slots[hle_count].sig = hle_sig32(name);
+        if (fn && !hle_slots[hle_count].sig) {
+            LOG("[hle] %s: its 32-bit arguments aren't known (runtime/sig32.inc): not implemented\n", name);
+            hle_slots[hle_count].fn = NULL;
+        }
+    }
     return HLE_BASE + 16ull * hle_count++;
 }
 
@@ -63,6 +70,12 @@ void hle_override(uint64_t addr, HostFn fn, const char *name) {
     overrides[override_count].fn = fn;
     overrides[override_count].name = name;
     override_count++;
+}
+
+HostFn hle_slot(int i, const char **sig, const char **name) {
+    if (i < 0 || i >= hle_count) { *sig = *name = NULL; return NULL; }
+    *sig = hle_slots[i].sig, *name = hle_slots[i].name;
+    return hle_slots[i].fn;
 }
 
 static __thread uint64_t unimpl_pc;
@@ -91,12 +104,13 @@ uint64_t guest_sym(const char *name) {
     return a;
 }
 
-static uint64_t hle_next = HLE_HEAP;
-RT_ON_RESET(hle_heap_reset) { hle_next = HLE_HEAP; }  // (guest memory, wiped by the reboot)
+static uint64_t hle_next;  // (0: from HLE_HEAP, which depends on the game)
+RT_ON_RESET(hle_heap_reset) { hle_next = 0; }  // (guest memory, wiped by the reboot)
 
 void *hle_alloc(uint64_t size) {
     static pthread_mutex_t m = PTHREAD_MUTEX_INITIALIZER;
     pthread_mutex_lock(&m);
+    if (!hle_next) hle_next = HLE_HEAP;
     uint64_t a = hle_next;
     hle_next += (size + 63) & ~63ull;
     if (hle_next > HLE_HEAP + HLE_HEAP_SIZE)
@@ -114,6 +128,7 @@ void dispatch_init(void) {  // (after gamelib_load)
         uint64_t n = *g->counts[t];
         tables[t] = (FnTable){g->addrs[t], g->fns[t], n, n ? g->addrs[t][0] : 1, n ? g->addrs[t][n - 1] : 0, g->resumable[t]};
     }
+    arm32_tables(g);  // (a 32-bit game's table of all of them)
 }
 
 GuestFn dispatch_lookup(uint64_t addr) {
@@ -192,6 +207,7 @@ void rt_dispatch(Cpu *c) {
 }
 
 void guest_call(Cpu *c, uint64_t addr) {
+    if (g_guest.a32) { guest_call32(c, addr); return; }
     uint64_t lr = c->x[30];
     c->x[30] = 0;
     c->pc = addr;
@@ -245,6 +261,14 @@ void rt_fatal_trace(void) {
     fprintf(stderr, "host backtrace (guest functions are f_<addr>):\n");
     plat_print_backtrace();
     Cpu *c = kernel_current_cpu();
+    extern __thread const char *g_hle32_name;
+    if (g_hle32_name) fprintf(stderr, "in the host function %s, called by the game\n", g_hle32_name);
+    if (c && g_guest.a32) fprintf(stderr, "guest (32-bit): r0-r3 %x %x %x %x, r4-r11 %x %x %x %x %x %x %x %x, sp %x lr %x\n", c->r[0],
+                                  c->r[1], c->r[2], c->r[3], c->r[4], c->r[5], c->r[6], c->r[7], c->r[8], c->r[9], c->r[10],
+                                  c->r[11], c->r[13], c->r[14]);
+    if (c && g_guest.a32) arm32_log_stack(c);
+    extern void callring_dump(void);
+    callring_dump();
     if (c) {
         fprintf(stderr, "guest: sp=%llx lr=%llx\n", c->sp, c->x[30]);
         for (int i = 0; i < 31; i += 4)

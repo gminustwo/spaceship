@@ -77,6 +77,8 @@ static uint32_t device_integer(uint32_t which) {
         [50] = 256, [51] = 1, [52] = 0, [53] = 0, [54] = 0, [55] = 256, [56] = 1, [57] = 0x1000,
         [58] = 1, [59] = 1, [60] = 1, [61] = 1, [62] = 1, [63] = 1, [64] = 1,
     };
+    // (Pikmin 3 Deluxe, the 32-bit one, was built against 53.312: it wants major version 53 and minor at least 312)
+    if (g_guest.a32 && which <= 1) return which ? 312 : 53;
     return which < sizeof v / sizeof *v ? v[which] : 0;
 }
 
@@ -301,7 +303,7 @@ NVN(nvnMemoryPoolMapVirtual) {
     if (log < 0) log = getenv("LARECOMP_LOG_SPARSE") != NULL;
     for (int i = 0; i < (int)A(1); i++) {
         uint64_t r = A(2) + (uint64_t)i * 0x28;
-        uint64_t phys = G(uint64_t, r, 0), poff = G(uint64_t, r, 8), voff = G(uint64_t, r, 0x10), size = G(uint64_t, r, 0x18);
+        uint64_t phys = gptr_at(r), poff = G(uint64_t, r, 8), voff = G(uint64_t, r, 0x10), size = G(uint64_t, r, 0x18);
         NvnPool *pp = phys ? HOST(NvnPool, phys) : NULL;
         extern uint64_t vk_frame_counter(void);
         if (log) LOG("[sparse] f%llu pool %p map %llx+%llx <- %p+%llx\n", (unsigned long long)vk_frame_counter(), (void *)v, (unsigned long long)voff,
@@ -783,9 +785,16 @@ static void set_shaders(Cpu *c, int stride) {
     memset(p->stages, 0, sizeof p->stages);
     p->stage_mask = 0;
     p->backend = NULL;
+    if (getenv("LARECOMP_LOG_SHADERDATA")) {  // (debug) the game's NVNshaderData words
+        static int nlog;
+        for (int i = 0; i < n && nlog < 40; i++, nlog++) {
+            const uint32_t *w = (const uint32_t *)(data + i * stride);
+            LOG("[nvn] shader data %d/%d (stride %d): %08x %08x %08x %08x %08x %08x\n", i, n, stride, w[0], w[1], w[2], w[3], w[4], w[5]);
+        }
+    }
     for (int i = 0; i < n; i++) {
-        uint64_t code = *(uint64_t *)(data + i * stride);
-        const uint8_t *control = (const uint8_t *)(uintptr_t) * (uint64_t *)(data + i * stride + 8);
+        uint64_t code = g2h(*(uint64_t *)(data + i * stride));  // (a 32-bit game's GPU addresses are 32-bit)
+        const uint8_t *control = (const uint8_t *)(uintptr_t)gptr_at((uint64_t)(uintptr_t)(data + i * stride + 8));
         // stage from the Maxwell shader program header (after the 0x30-byte NVN header)
         uint32_t sph0 = *(uint32_t *)(uintptr_t)(code + 0x30);
         uint32_t stage;
@@ -822,7 +831,8 @@ static void set_shaders(Cpu *c, int stride) {
 }
 
 NVN(nvnProgramSetShaders) { set_shaders(c, 16); }    // NVNshaderData {data, control}
-NVN(nvnProgramSetShadersExt) { set_shaders(c, 24); } // NVNshaderDataExt {data, control, debug hash}
+// NVNshaderDataExt {data, control, debug hash}; NVN 53's (Pikmin 3 Deluxe's) is 16 bytes, as NVNshaderData
+NVN(nvnProgramSetShadersExt) { set_shaders(c, g_guest.a32 ? 16 : 24); }
 
 // ================================================================== window
 // WindowBuilder: device@0 native@8 num@0x10 textures@0x18 interval@0x20 active@0x24
@@ -837,7 +847,7 @@ NVN(nvnWindowBuilderGetNativeWindow) { RET(G(uint64_t, A(0), 8)); }
 NVN(nvnWindowBuilderGetNumTextures) { RET(G(uint32_t, A(0), 0x10)); }
 NVN(nvnWindowBuilderGetTexture) {
     int i = (int)A(1);
-    RET(i < (int)G(uint32_t, A(0), 0x10) ? ((uint64_t *)(uintptr_t)G(uint64_t, A(0), 0x18))[i] : 0);
+    RET(i < (int)G(uint32_t, A(0), 0x10) ? gptr_i(G(uint64_t, A(0), 0x18), i) : 0);
 }
 NVN(nvnWindowBuilderGetPresentInterval) { RET(G(uint32_t, A(0), 0x20)); }
 NVN(nvnWindowBuilderGetNumActiveTextures) { RET(G(uint32_t, A(0), 0x24)); }
@@ -846,7 +856,7 @@ NVN(nvnWindowInitialize) {
     NvnWindow *w = calloc(1, sizeof *w);
     w->num = (int)G(uint32_t, A(1), 0x10);
     if (w->num > 8) w->num = 8;
-    memcpy(w->textures, (void *)(uintptr_t)G(uint64_t, A(1), 0x18), w->num * 8);
+    for (int i = 0; i < w->num; i++) w->textures[i] = gptr_i(G(uint64_t, A(1), 0x18), i);
     w->interval = (int)G(uint32_t, A(1), 0x20);
     w->active = G(uint32_t, A(1), 0x24) ? (int)G(uint32_t, A(1), 0x24) : w->num;
     SET_HOST(A(0), w);

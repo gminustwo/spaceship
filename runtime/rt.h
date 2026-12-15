@@ -28,29 +28,41 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #endif
 #endif
 #define GUEST_LO     GUEST_WINDOW
-#define GUEST_HI     (HEAP_BASE + HEAP_MAX)  // (25 GB)
-#define MAIN_BASE    GUEST_WINDOW
-#define SDK_BASE     (GUEST_WINDOW + 0x20000000ull)  // (Pikmin 2's main is 338 MB in memory, its zeroed data 325 MB)
+#define GUEST_HI     (GUEST_WINDOW + 0x240000000ull + HEAP_MAX)  // (25 GB)
+// Where everything is depends on the game (runtime/arm32.c layout_choose): a 64-bit one has its own layout (below); a
+// 32-bit one (Pikmin 3) has all of it in the window's first 4 GB, its addresses the offsets from the window's start.
+typedef struct {
+    bool a32;              // a 32-bit game: guest addresses are 32-bit offsets (runtime/cpu32.h GP)
+    uint64_t main, sdk;    // the code modules
+    uint64_t hle, tls, hle_heap, heap, heap_region, alias, alias_size, stack, stack_size, space, space_size;
+} GuestLayout;
+extern GuestLayout g_guest;
+void layout_choose(bool a32);  // (before the game loads: runtime/main.c boot)
+// a guest pointer as the host's: a 32-bit game's offset into the window (0 stays 0); a 64-bit game's is one already
+static inline uint64_t g2h(uint64_t a) { return g_guest.a32 && a && a < 0x100000000ull ? GUEST_WINDOW + a : a; }
+#define MAIN_BASE    (g_guest.main)  // (64-bit: the window's start; 32-bit: +2 MB)
+#define SDK_BASE     (g_guest.sdk)   // (64-bit: +512 MB, Pikmin 2's main is 338 MB in memory, its zeroed data 325 MB)
 // The code modules, in Horizon's load (and symbol lookup) order. subsdk0 (nnMedia, the movie:: library) is not
 // loaded: movie:: is host code on FFmpeg (runtime/hle/movie.c), as in LAS Recomp.
 #define GAME_NMODULES 2
-#define GAME_MODULES {{"main", MAIN_BASE}, {"sdk", SDK_BASE}}
-#define HLE_BASE     (GUEST_WINDOW + 0x80000000ull)   // fake addresses for host-implemented functions
+#define GAME_MODULE_NAMES {"main", "sdk"}
+static inline uint64_t game_module_base(int i) { return i ? SDK_BASE : MAIN_BASE; }
+#define HLE_BASE     (g_guest.hle)   // fake addresses for host-implemented functions
 #define HLE_SIZE     0x0000100000ull
-#define TLS_BASE     (GUEST_WINDOW + 0x90000000ull)
+#define TLS_BASE     (g_guest.tls)
 #define TLS_SIZE     0x0000100000ull
-#define HLE_HEAP     (GUEST_WINDOW + 0x92000000ull)   // guest-visible memory owned by host code
+#define HLE_HEAP     (g_guest.hle_heap)  // guest-visible memory owned by host code
 #define HLE_HEAP_SIZE 0x000E000000ull
 // The heap window: guest RAM the GPU reaches (the renderer imports it, tracks its writes and addresses shader global
 // memory in it: runtime/nvn/vulkan/exec.c). It holds SetHeapSize's heap (its first HEAP_REGION_SIZE) and, above that,
 // the alias region: svcMapMemory targets and the SDK's virtual address memory (nn::os VammManager, which TTYD's
 // allocator runs on: address regions reserved there, their pages backed with MapPhysicalMemory - runtime/kernel.c),
 // where the game's memory pools then are.
-#define HEAP_BASE    (GUEST_WINDOW + 0x240000000ull)
+#define HEAP_BASE    (g_guest.heap)  // (64-bit: +9 GB)
 #define HEAP_MAX     0x0400000000ull   // 16 GB
-#define HEAP_REGION_SIZE 0x00D0000000ull  // 3.25 GB (SetHeapSize's most)
-#define ALIAS_BASE   (HEAP_BASE + 0x100000000ull)
-#define ALIAS_SIZE   (HEAP_MAX - 0x100000000ull)  // 12 GB
+#define HEAP_REGION_SIZE (g_guest.heap_region)  // 64-bit: 3.25 GB (SetHeapSize's most)
+#define ALIAS_BASE   (g_guest.alias)  // (64-bit: HEAP_BASE + 4 GB, 12 GB)
+#define ALIAS_SIZE   (g_guest.alias_size)
 
 // ---- loader.c
 typedef struct Module {
@@ -72,6 +84,15 @@ typedef void (*HostFn)(Cpu *c);
 void dispatch_init(void);
 GuestFn dispatch_lookup(uint64_t addr);
 uint64_t hle_register(const char *name, HostFn fn);  // returns fake guest address
+const char *hle_sig32(const char *name);
+HostFn hle_slot(int i, const char **sig, const char **name);  // host function slot i (NULL: not implemented)
+// ---- arm32.c: a 32-bit game
+struct GameLibTables;
+void arm32_tables(const struct GameLibTables *g);  // the function table (dispatch_init)
+const void *arm32_fn_table(void);
+void guest_call32(Cpu *c, uint64_t addr);
+void arm32_log_stack(const Cpu *c);
+void kernel_log_guest_stack(const Cpu *c);  // a 32-bit game: how it passes this host function's arguments (runtime/sig32.inc)
 HostFn hle_lookup_impl(const char *name);
 void hle_override(uint64_t guest_addr, HostFn fn, const char *name);
 void rt_fatal_trace(void) __attribute__((noreturn));
@@ -102,7 +123,8 @@ void rt_unwind_point(void);        // guest threads: unwind to thread_main if a 
 int ui_run(void);  // window loop; returns the reboot kind requested (the window stays open)
 
 // ---- helpers
-void guest_call(Cpu *c, uint64_t addr);   // call guest function at addr (saves/restores x30)
+void guest_call(Cpu *c, uint64_t addr);   // call guest function at addr (saves/restores x30); a 32-bit game: x0-x3 its
+                                          // arguments, x0 / x1 its result's halves (runtime/arm32.c)
 uint64_t guest_sym(const char *name);     // cached loader_find_symbol, fatal if missing
 void *hle_alloc(uint64_t size);           // zeroed guest-visible memory (never freed)
 extern const char *g_romfs_dir;

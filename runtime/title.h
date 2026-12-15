@@ -14,9 +14,10 @@ typedef struct {
     bool nvn;              // it draws with NVN (runtime/nvn); else with Vulkan itself (runtime/hle/gvk.c), where the
                            // settings that act on NVN's textures and render targets do nothing and aren't shown
     const char *marker;    // a folder at the top of its romfs, and only its
+    bool a32;              // 32-bit code (runtime/arm32.c, tools/gen32.py)
 } Title;
 
-enum { TITLE_PIKMIN1, TITLE_PIKMIN2, TITLE_COUNT };
+enum { TITLE_PIKMIN1, TITLE_PIKMIN2, TITLE_PIKMIN3, TITLE_COUNT };
 extern const Title k_titles[TITLE_COUNT];
 
 #ifdef __cplusplus

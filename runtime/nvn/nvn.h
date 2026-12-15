@@ -15,6 +15,9 @@
 #define HOST(T, guest) ((T *)(uintptr_t)(*(uint64_t *)(uintptr_t)(guest)))
 #define SET_HOST(guest, p) (*(uint64_t *)(uintptr_t)(guest) = (uint64_t)(uintptr_t)(p))
 #define G(T, base, off) (*(T *)((uint8_t *)(uintptr_t)(base) + (off)))
+// A pointer the game stored in its own structure or array (a 32-bit game's are 4 bytes, offsets into the window: rt.h g2h)
+static inline uint64_t gptr_at(uint64_t at) { return g_guest.a32 ? g2h(*(uint32_t *)(uintptr_t)at) : *(uint64_t *)(uintptr_t)at; }
+static inline uint64_t gptr_i(uint64_t array, int i) { return gptr_at(array + (uint64_t)i * (g_guest.a32 ? 4 : 8)); }
 
 // The host objects behind the game's objects, registered as they're made (runtime/nvn/objects.c): a Finalize frees one
 // only while it's live. A game may finalize an object twice (or one never initialized): freeing what the first

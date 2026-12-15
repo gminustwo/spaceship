@@ -1367,6 +1367,7 @@ static void update_voice(Renderer *r, Voice *v, const uint8_t *p, uint8_t *out) 
         if (!cs0->valid[i] && wb->sent) wb->addr = 0;
         if (!w[26]) {  // !SentToServer: a new buffer for the DSP
             memcpy(&wb->addr, w, 8);
+            wb->addr = g2h(wb->addr);  // (a 32-bit game's: an offset into the window)
             memcpy(&wb->size, w + 8, 8);
             memcpy(&wb->start, w + 16, 4);
             memcpy(&wb->end, w + 20, 4);
@@ -1874,6 +1875,10 @@ static void *audout_thread(void *arg) {
         target = 2 * dev_frames * 2 * (int)ch;  // bytes of s16 at the source rate (close enough at 48 kHz)
     }
     Drain drain = {0};
+    // Underruns: the device's queue empty when the game's next buffer comes (a gap in the sound). Logged as they happen
+    // (the first 20) and counted every 30 s, with how far ahead the game keeps its buffers.
+    uint64_t t_stat = 0, under = 0, under_all = 0, bufs = 0;
+    int min_queued = 1 << 30, min_q = 1 << 30;
     while (!a->quit) {
         pthread_mutex_lock(&a->lock);
         uint64_t size = 0, tag = 0, data = 0;
@@ -1884,6 +1889,24 @@ static void *audout_thread(void *arg) {
         bool timed = !a->stream;
         if (a->stream) {
             apply_gain(a->stream);
+            int q = SDL_GetAudioStreamQueued(a->stream), gq = a->queued;
+            if (a->played && q == 0 && !drain.stalled) {
+                under++, under_all++;
+                if (under_all <= 20)
+                    LOG("[audio] underrun: the device ran out of sound (game buffers waiting: %d, each %llu frames)\n", gq,
+                        (unsigned long long)frames);
+            }
+            if (q < min_q) min_q = q;
+            if (gq < min_queued) min_queued = gq;
+            bufs++;
+            uint64_t now = drain_now_ns();
+            if (!t_stat) t_stat = now;
+            if (now - t_stat >= 30000000000ull) {
+                LOG("[audio] audout: %llu buffers in 30 s (%llu frames each), %llu underruns; at the least %.1f ms queued at "
+                    "the device and %d of the game's buffers waiting\n", (unsigned long long)bufs, (unsigned long long)frames,
+                    (unsigned long long)under, min_q * 1000.0 / ((a->rate ? a->rate : 48000) * 2.0 * ch), min_queued);
+                t_stat = now, under = bufs = 0, min_q = min_queued = 1 << 30;
+            }
             if (data) SDL_PutAudioStreamData(a->stream, (const void *)(uintptr_t)data, (int)size);
             timed = wait_drain(a->stream, target, (int)(a->rate ? a->rate : 48000) * 2 * (int)ch, &a->quit, &drain, "audout");
         }
@@ -1932,7 +1955,7 @@ static void audio_out(Service *s, IpcReq *req, IpcResp *resp) {
                 ((unsigned long long *)(uintptr_t)b->addr)[3], ((unsigned long long *)(uintptr_t)b->addr)[4]);
         pthread_mutex_lock(&a->lock);
         // AudioOutBuffer {next, samples, capacity, size, offset}
-        uint64_t data = b && b->size >= 0x28 ? ((uint64_t *)(uintptr_t)b->addr)[1] + ((uint64_t *)(uintptr_t)b->addr)[4] : 0;
+        uint64_t data = b && b->size >= 0x28 ? g2h(((uint64_t *)(uintptr_t)b->addr)[1]) + ((uint64_t *)(uintptr_t)b->addr)[4] : 0;
         if (a->queued < 64) {
             a->tags[a->queued] = tag;
             a->sizes[a->queued] = size ? size : 4096;

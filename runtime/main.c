@@ -145,6 +145,8 @@ static void boot(const char *root) {
     snprintf(npdm_path, sizeof npdm_path, "%s/main.npdm", exefs);
 
     char why[512];
+    layout_choose(title_now()->a32);  // (where everything goes: a 32-bit game's all in the window's first 4 GB)
+    { extern void callring_init(void); callring_init(); }
     if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
     loader_load(exefs);
     { extern void settings_load(void); settings_load(); }
@@ -173,6 +175,7 @@ static void boot(const char *root) {
     // no fini (x4 unused).
     uint64_t start = loader_find_symbol("_ZN2nn4init5StartEmmPFvvES2_S2_");
     if (!start) start = loader_find_symbol("_ZN2nn4init5StartEmmPFvvES2_");
+    if (!start) start = loader_find_symbol("_ZN2nn4init5StartEjjPFvvES2_");  // (32-bit, SDK 8: Pikmin 3)
     if (!start) FATAL("nn::init::Start not found\n");
     uint64_t init_sdk = hle_register("<rtld_init_sdk>", rtld_init_sdk);
     uint64_t init_main = hle_register("<rtld_init_main>", rtld_init_main);
