@@ -300,7 +300,10 @@ NVN(nvnMemoryPoolFinalize) {
         backend_pool_finalized(p->storage, p->size, p->flags);
         free(p->pages);
         free(p->cmd_shadow);  // (as the pool's own memory: the game is done with its lists)
-        free(p);
+        // The record itself stays, emptied (a few dozen bytes a pool): a texture made in it may still point at it
+        // (a 32-bit game's textures are shared, never freed: texture_shared) - freed, its flags and page table were
+        // whatever came to be there
+        p->pages = NULL, p->cmd_shadow = NULL, p->flags &= ~(uint32_t)NVN_POOL_VIRTUAL;
     }
     SET_HOST(A(0), 0);
 }
@@ -569,6 +572,11 @@ static NvnTexture *texture_shared(uint64_t b) {
         memcpy(g_tshare[j].key, key, sizeof key);
         g_tshare[j].t = t;
         if (++g_tshare_n % 1000 == 0) LOG("[nvn] %zu different textures\n", g_tshare_n);
+    } else if (pool && HOST(NvnPool, pool)) {
+        // (the same memory under a new pool: the game finalized the one the texture was made in and made another
+        // there - the texture goes with the new one; the old one's page table and flags were read after it was freed,
+        // crashing the Formidable Oak's first frames)
+        t->pool = HOST(NvnPool, pool);
     }
     pthread_mutex_unlock(&g_tshare_lock);
     return t;

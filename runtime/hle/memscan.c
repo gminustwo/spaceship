@@ -196,6 +196,14 @@ static void counter_find(uint64_t frame) {
     snap_n = 0;
     snap_frame = frame;
     LOG("[scan] counters: %zu words grew like frame counters in %.0f frames\n", ncand, d);
+    FILE *all = fopen("build/counters.txt", "w");  // (every one: address, value now, float or not, its rate)
+    for (size_t i = 0; all && i < ncand; i++) {
+        float f;
+        memcpy(&f, &cand[i].v, 4);
+        if (cand[i].isf) fprintf(all, "%llx f %.4f %g\n", (unsigned long long)cand[i].a, (double)f, (double)cand[i].rate);
+        else fprintf(all, "%llx u %u 1\n", (unsigned long long)cand[i].a, cand[i].v);
+    }
+    if (all) fclose(all);
 }
 
 static void counter_keep(uint64_t frame, bool reset) {
@@ -228,6 +236,7 @@ static void counter_keep(uint64_t frame, bool reset) {
 // since (by 0.05 to 500, a coordinate under 5000); same keeps those that changed again by about as much (the same
 // number of frames later); base takes where they are now (once stopped); still lists those that didn't change since,
 // with their neighbours (x, y, z).
+static float g_mv_min = 0.05f;  // (mv:find=<least change>: a slow clock's)
 static void mover_find(void) {
     size_t cap = 1 << 16;
     free(cand), cand = malloc(cap * sizeof *cand), ncand = 0;
@@ -237,7 +246,7 @@ static void mover_find(void) {
             memcpy(&fo, snap_r[i].copy + (a - snap_r[i].lo), 4);
             fv = *(const volatile float *)(uintptr_t)a;
             float dv = fv - fo;
-            if (!(fabsf(dv) >= 0.05f && fabsf(dv) <= 500 && fabsf(fv) < 5000 && fabsf(fo) < 5000)) continue;
+            if (!(fabsf(dv) >= g_mv_min && fabsf(dv) <= 500 && fabsf(fv) < 5000 && fabsf(fo) < 5000)) continue;
             if (ncand == cap) cand = realloc(cand, (cap *= 2) * sizeof *cand);
             uint32_t bits;
             memcpy(&bits, &fv, 4);
@@ -249,8 +258,9 @@ static void mover_find(void) {
     LOG("[scan] movers: %zu floats changed\n", ncand);
 }
 
-static void mover_keep(bool still, bool base) {
+static void mover_keep(bool still, bool base, bool list_same) {
     size_t k = 0, shown = 0;
+    FILE *all = list_same ? fopen("build/movers.txt", "w") : NULL;  // (samel: every one left, address value rate)
     for (size_t i = 0; i < ncand; i++) {
         Cand c = cand[i];
         float fo, fv = *(const volatile float *)(uintptr_t)c.a;
@@ -258,6 +268,7 @@ static void mover_keep(bool still, bool base) {
         float dv = fv - fo;
         bool keep = base || (still ? fabsf(dv) < 1e-4f : (dv * c.rate > 0 && fabsf(dv - c.rate) <= fabsf(c.rate) * 0.15f));
         if (!keep) continue;
+        if (all) fprintf(all, "%llx %.6f %.6f\n", (unsigned long long)c.a, (double)fv, (double)dv);
         if (still && shown++ < 120) {
             const volatile float *p = (const volatile float *)(uintptr_t)c.a;
             LOG("[scan] mover %llx: %.3f (moved %.3f a step) | %.3f %.3f [%.3f] %.3f %.3f\n", (unsigned long long)c.a,
@@ -268,6 +279,7 @@ static void mover_keep(bool still, bool base) {
         cand[k++] = c;
     }
     ncand = k;
+    if (all) fclose(all);
     LOG("[scan] movers: %zu %s\n", ncand, base ? "(where they are now)" : still ? "then stayed" : "moved the same again");
 }
 
@@ -355,9 +367,12 @@ static void run_spec(const char *spec, uint64_t frame) {
         }
         else if (!strcmp(kind, "mv")) {
             if (!strcmp(arg, "snap")) counter_snap(frame);
-            else if (!strcmp(arg, "find") && snap_n) mover_find();
-            else if (!strcmp(arg, "same") || !strcmp(arg, "still") || !strcmp(arg, "base"))
-                mover_keep(arg[1] == 't', arg[0] == 'b');
+            else if (!strncmp(arg, "find", 4) && snap_n) {
+                g_mv_min = arg[4] == '=' ? (float)atof(arg + 5) : 0.05f;
+                mover_find();
+            }
+            else if (!strcmp(arg, "same") || !strcmp(arg, "samel") || !strcmp(arg, "still") || !strcmp(arg, "base"))
+                mover_keep(arg[1] == 't', arg[0] == 'b', !strcmp(arg, "samel"));  // (samel: same, listed)
         }
         else if (!strcmp(kind, "mvset")) {
             // mvset:<x>/<y>/<z>/<y now>: the movers left (x coordinates that moved, then stayed) whose next float is
