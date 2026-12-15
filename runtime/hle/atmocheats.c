@@ -128,7 +128,10 @@ static uint64_t region(int m) {
 
 static bool mem_ok(uint64_t a, int n) { return a >= GUEST_LO && a + (uint64_t)n <= GUEST_HI && a + (uint64_t)n > a; }
 
+// (a 32-bit game's cheats - Pikmin 3 Deluxe - follow its 32-bit pointers: an address under 4 GB is the guest's own, an
+// offset into the window; the regions' bases above are the window's already)
 static bool rd(uint64_t a, int width, uint64_t *v) {
+    a = g2h(a);
     if (!mem_ok(a, width)) return false;
     uint64_t x = 0;
     memcpy(&x, (const void *)(uintptr_t)a, (size_t)width);
@@ -138,6 +141,7 @@ static bool rd(uint64_t a, int width, uint64_t *v) {
 
 static void wr(uint64_t a, int width, uint64_t v) {
     const Module *m = main_module();
+    a = g2h(a);
     if (!mem_ok(a, width)) return;
     if (m && a < m->base + m->text_off + m->text_size && a + (uint64_t)width > m->base + m->text_off) return;  // (code)
     memcpy((void *)(uintptr_t)a, &v, (size_t)width);
