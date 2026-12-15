@@ -54,7 +54,55 @@ void fnprof_capture(uint64_t a) {
 
 static uint64_t guest_q(uint64_t a) { return a >= GUEST_LO && a + 8 <= GUEST_HI ? *(uint64_t *)(uintptr_t)a : 0; }
 
+// (debug) LARECOMP_CALLRING=1: each thread's last 96 function entries (address, return address, first argument), in a
+// crash report (rt_fatal_trace): the way into a crash where the call chain can't be walked
+static int g_callring = -1;
+static __thread struct { uint64_t a, lr, x0; } ring[96];
+static __thread unsigned ring_n;
+void callring_init(void) {
+    g_callring = getenv("LARECOMP_CALLRING") != NULL;
+    if (g_callring) g_fnprof = 1;
+}
+void callring_dump(void) {
+    if (g_callring <= 0) return;
+    fprintf(stderr, "this thread's last function entries (oldest first):\n");
+    for (unsigned i = ring_n > 96 ? ring_n - 96 : 0; i < ring_n; i++)
+        fprintf(stderr, "  %llx from %llx (first argument %llx)\n", (unsigned long long)ring[i % 96].a,
+                (unsigned long long)ring[i % 96].lr, (unsigned long long)ring[i % 96].x0);
+}
+
+// (debug, a 32-bit game) LARECOMP_FN32_ARGS=<hex>,...: each entry of those functions with r0-r3 and the first words
+// r0 and r1 point at
+static uint32_t args_at[32];
+static int args_n = -1;
+static void fn32_args(uint64_t a) {
+    if (args_n < 0) {
+        args_n = 0;
+        for (const char *p = getenv("LARECOMP_FN32_ARGS"); p && *p && args_n < 32;) {
+            args_at[args_n++] = (uint32_t)strtoul(p, (char **)&p, 16);
+            while (*p == ',') p++;
+        }
+    }
+    for (int i = 0; i < args_n; i++)
+        if (args_at[i] == (uint32_t)a) {
+            Cpu *c = kernel_current_cpu();
+            if (!c) return;
+            uint32_t r[4] = {c->r[0], c->r[1], c->r[2], c->r[3]}, w[8] = {0};
+            for (int k = 0; k < 2; k++)
+                if (r[k] >= 0x200000 && r[k] < 0xFFFFFF00u)
+                    for (int j = 0; j < 4; j++) w[k * 4 + j] = *(volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + r[k] + 4 * j);
+            LOG("[fn32] %x(%x, %x, %x, %x) lr %x [r0] %x %x %x %x [r1] %x %x %x %x\n", (uint32_t)a, r[0], r[1], r[2], r[3], c->r[14],
+                w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
+        }
+}
+
 void fnprof_hit(uint64_t a, uint64_t lr, uint64_t x0) {
+    if (g_callring > 0) {
+        if (args_n) fn32_args(a);
+        unsigned i = ring_n++ % 96;
+        ring[i].a = a, ring[i].lr = lr, ring[i].x0 = x0;
+        if (!getenv("LARECOMP_FNPROF") && !getenv("LARECOMP_FNPROF_BT")) return;
+    }
     if (a == cap_fn && cap_left > 0) {
         cap_left--;
         uint64_t x1 = kernel_current_cpu()->x[1], rec = guest_q(x1 + 0xe18), dat = guest_q(x1 + 0xe00);

@@ -26,7 +26,7 @@
 #endif
 #define GAMELIB_ABI 3
 
-typedef struct {
+typedef struct GameLibTables {
     uint32_t abi;    // GAMELIB_ABI
     const char *id;  // GAMELIB_ID
     uint32_t nmods;  // GAME_NMODULES, in its order (rt.h)

@@ -70,7 +70,7 @@ static void handle_close(uint32_t h) {
 // Threads blocked in WaitSynchronization; object signals wake only these (caller holds g_klock).
 static KThread *g_syncwaiters;
 
-static void wake(KThread *t) { pthread_cond_signal(&t->cond); }
+static void wake(KThread *t) { t->wakes++; pthread_cond_signal(&t->cond); }  // (caller holds g_klock)
 
 void kernel_signal(KObject *o) {
     // caller holds g_klock
@@ -126,6 +126,12 @@ static bool core_spin(uint64_t *t0, const char *what, const KThread *me, const K
     else { struct timespec ts = {0, 50000}; nanosleep(&ts, NULL); }
     return true;
 }
+// (test) LARECOMP_ONE_CORE=0: none of it - every thread runs whenever it can
+static int one_core(void) {
+    static int on = -1;
+    if (on < 0) on = !(getenv("LARECOMP_ONE_CORE") && !strcmp(getenv("LARECOMP_ONE_CORE"), "0"));
+    return on;
+}
 static void core_gate(KThread *t) {  // about to run the game's code
     uint64_t t0 = 0;
     for (;;) {
@@ -163,6 +169,7 @@ void kernel_host(bool in) {
     else core_back(t);
 }
 static void set_prio(KThread *t, int prio) {
+    if (!one_core()) { t->prio = prio; return; }
     if (t == t_cur && prio == TOP_PRIO && t->prio > TOP_PRIO) {
         t->base = t->prio, t->prio = prio;
         core_take(t);
@@ -172,7 +179,9 @@ static void set_prio(KThread *t, int prio) {
     } else t->prio = prio;
 }
 
-static bool kwait(int64_t timeout_ns, const struct timespec *ts) {
+// (end: the deadline on plat_now_ns's clock, for timeout_ns >= 0; the callers call again after a wake that didn't end
+// their wait, with the same ts and end)
+static bool kwait(int64_t timeout_ns, const struct timespec *ts, uint64_t end) {
     pthread_cond_t *cv = t_cur ? &t_cur->cond : &g_nothread_cond;
     uint64_t t0 = plat_now_ns();
     if (t_cur) {  // (asleep: awake again for the game in svc_entry's end)
@@ -182,7 +191,28 @@ static bool kwait(int64_t timeout_ns, const struct timespec *ts) {
     }
     bool r = true;
     if (timeout_ns < 0) pthread_cond_wait(cv, &g_klock);
-    else r = pthread_cond_timedwait(cv, &g_klock, ts) == 0;
+    else if (t_cur && timeout_ns < 2000000000) {
+        // To the microsecond, as on the Switch: a timed wait of the host's (Windows) ends a millisecond late at the
+        // least. Pikmin 1's and 2's sound emulation times its steps with waits of a few microseconds; each took over a
+        // millisecond, it fell behind, and a third of its sound came out as silence, a quarter second at a time ("the
+        // sound kept coming in and out"). The host's wait for all but the last 1.5 ms, then yields until a wake or the end.
+        uint64_t now = t0;
+        uint32_t w0 = t_cur->wakes;
+        if (end > now + 2000000) {
+            struct timespec t2;
+            deadline(&t2, (int64_t)(end - now - 1500000));
+            if (pthread_cond_timedwait(cv, &g_klock, &t2) == 0 || t_cur->wakes != w0) {
+                g_blocked_ns += plat_now_ns() - t0;
+                return true;
+            }
+        }
+        while (t_cur->wakes == w0 && (now = plat_now_ns()) < end && !g_rt_unwind) {
+            pthread_mutex_unlock(&g_klock);
+            if (end - now > 50000) sched_yield();
+            pthread_mutex_lock(&g_klock);
+        }
+        r = t_cur->wakes != w0;
+    } else r = pthread_cond_timedwait(cv, &g_klock, ts) == 0;
     g_blocked_ns += plat_now_ns() - t0;
     return r;
 }
@@ -192,7 +222,7 @@ typedef struct { uint64_t addr, size; uint32_t type, perm; } Region;
 static Region regions[1024];
 static int nregions;
 static uint64_t heap_size;
-static uint64_t tls_next = TLS_BASE;
+static uint64_t tls_next;  // (0: from TLS_BASE, which depends on the game)
 // The main.npdm's system resource size (META +0x14): kernel memory of the process's own for its page tables. Not
 // zero turns on the SDK's virtual address memory (nn::os VammManager: address regions in the alias region, their
 // pages mapped as used with MapPhysicalMemory) - TTYD's StandardAllocator aborts without it. Set by runtime/main.c.
@@ -391,6 +421,7 @@ static KThread *thread_new(uint64_t entry, uint64_t arg, uint64_t stack_top, int
     t->cpu.x[0] = arg;
     t->cpu.sp = stack_top & ~15ull;
     t->cpu.excl_addr = ~0ull;
+    if (!tls_next) tls_next = TLS_BASE;
     t->tlr = tls_next;
     tls_next += 0x200;
     t->cpu.tpidrro = t->tlr;
@@ -426,6 +457,7 @@ static void thread_start(KThread *t) {  // (256 MB of stack: guest recursion run
 void kernel_waiting(void) { if (t_cur) t_cur->waits++; }
 static void first_run(KThread *t, uint32_t waits) {
     KThread *me = t_cur;
+    if (!one_core()) return;
     if (!me || t->prio >= me->prio || t->core != me->core) return;
     atomic_store(&me->running, 0);  // (again on the way back to the game: rt_svc)
     uint64_t t0 = plat_now_ns(), now = t0;
@@ -512,6 +544,7 @@ static void waitlist_remove(KThread *t) {
 static uint32_t block_current(int64_t timeout_ns) {
     KThread *t = t_cur;
     struct timespec ts;
+    uint64_t end = timeout_ns >= 0 ? plat_now_ns() + (uint64_t)timeout_ns : 0;
     if (timeout_ns >= 0) deadline(&ts, timeout_ns);
     waitlist_add(t);
     while (t->wait_kind != WAIT_NONE) {
@@ -520,7 +553,7 @@ static uint32_t block_current(int64_t timeout_ns) {
             t->wait_result = R_CANCELLED;
             break;
         }
-        if (!kwait(timeout_ns, &ts)) {
+        if (!kwait(timeout_ns, &ts, end)) {
             if (t->wait_kind == WAIT_NONE) break;  // (woken just as the time ran out: the waker's result stands)
             t->wait_kind = WAIT_NONE;
             t->wait_result = R_TIMEOUT;
@@ -687,6 +720,7 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
     pthread_mutex_lock(&g_klock);
     struct timespec ts;
     if (timeout > 0) deadline(&ts, timeout);
+    uint64_t end = timeout > 0 ? plat_now_ns() + (uint64_t)timeout : 0;
     KThread *t = t_cur;
     uint32_t *hs = (uint32_t *)(uintptr_t)handles_ptr;
     uint32_t r;
@@ -718,7 +752,7 @@ static uint32_t svc_wait_synchronization(uint64_t handles_ptr, int32_t count, in
         t->in_sync_wait = true;
         t->snext = g_syncwaiters;
         g_syncwaiters = t;
-        bool ok = kwait(timeout < 0 ? -1 : timeout, &ts);
+        bool ok = kwait(timeout < 0 ? -1 : timeout, &ts, end);
         for (KThread **p = &g_syncwaiters; *p; p = &(*p)->snext)
             if (*p == t) { *p = t->snext; break; }
         t->in_sync_wait = false;
@@ -738,6 +772,7 @@ static void debug_string(uint64_t p, uint64_t len) {
 // The guest's call chain through its frame records (x29: [fp] the caller's fp, [fp + 8] its return address), logged as
 // the game stops itself: svcBreak, a trap (runtime/dispatch.c)
 void kernel_log_guest_stack(const Cpu *c) {
+    if (g_guest.a32) { arm32_log_stack(c); return; }
     const uint64_t *x = c->x;
     uint64_t fp = x[29];
     fprintf(stderr, "[kernel] guest stack: lr %llx", (unsigned long long)x[30]);
@@ -858,17 +893,20 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
     }
     case 0x0A: longjmp(t_cur->unwind, 1);  // ExitThread: back to thread_main, which signals the thread object
     case 0x0B: {  // SleepThread (in slices of at most 50 ms: a reboot doesn't wait out a long sleep)
+        // To the nanosecond, as on the Switch: Windows' nanosleep sleeps a millisecond at the least, and Pikmin 1's and 2's
+        // sound emulation polls with 100 ns sleeps - it ran a tenth as often as it should and fell behind, its buffers
+        // coming out silent a quarter second at a time ("the sound kept coming in and out"). Under 0.2 ms: yields.
         int64_t ns = (int64_t)x[0];
         if (ns <= 0) { sched_yield(); break; }
         for (uint64_t end = plat_now_ns() + (uint64_t)ns, now; !g_rt_unwind && (now = plat_now_ns()) < end;) {
             uint64_t d = end - now < 50000000 ? end - now : 50000000;
-            struct timespec ts = {(time_t)(d / 1000000000), (long)(d % 1000000000)};
             if (t_cur) {
                 t_cur->waits++;
                 if (t_cur->base) core_drop(t_cur);
                 atomic_store(&t_cur->running, 0);
             }
-            nanosleep(&ts, NULL);
+            if (d < 200000) sched_yield();
+            else plat_sleep_until_ns(now + d);
             g_blocked_ns += plat_now_ns() - now;
         }
         break;
@@ -1018,7 +1056,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         case 3: v = ALIAS_SIZE; break;
         case 4: v = HEAP_BASE; break;
         case 5: v = HEAP_REGION_SIZE; break;
-        case 6: case 21: v = 0xCD500000ull; break;  // application memory (3.2 GB, as on hardware)
+        // application memory (3.2 GB, as on hardware; a 32-bit game: what its 2 GB heap region and the rest take, so the
+        // SDK's heap - all but what's in use - fits)
+        case 6: case 21: v = g_guest.a32 ? 0x84100000ull : 0xCD500000ull; break;
         // (Eden's 6 / 8 GB Memory Layout tried 2026-11-29: the allocator then spreads the game's memory past 4 GB,
         // further than shaders can reach - their global memory is one storage buffer binding, at most 4 GB on
         // NVIDIA - and the characters' textures read as zero: black silhouettes. Needs 64-bit buffer addresses.)
@@ -1026,8 +1066,8 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         case 8: v = 0; break;
         case 9: v = 0; break;
         case 11: v = ((uint64_t)arc4random() << 32) | arc4random(); break;
-        case 12: v = GUEST_LO; break;
-        case 13: v = GUEST_HI - GUEST_LO; break;
+        case 12: v = g_guest.space; break;
+        case 13: v = g_guest.space_size; break;
         case 14: v = STACK_BASE; break;
         case 15: v = STACK_SIZE; break;
         case 16: v = g_system_resource_size; break;  // (total; used: none - the host keeps no page tables there)
@@ -1040,6 +1080,9 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
         x[1] = v;
         break;
     }
+    // Flush Entire / Data Cache, FlushProcessDataCache: the CPU's caches are the host's own business (Pikmin 3 flushes
+    // what it hands the GPU and the audio renderer)
+    case 0x2A: case 0x2B: case 0x5F: x[0] = R_OK; break;
     case 0x2C: x[0] = phys_map(x[0], x[1], true); break;   // MapPhysicalMemory(addr, size)
     case 0x2D: x[0] = phys_map(x[0], x[1], false); break;  // UnmapPhysicalMemory(addr, size)
     case 0x34: x[0] = svc_wait_for_address(x[0], (uint32_t)x[1], (int32_t)x[2], (int64_t)x[3]); break;
@@ -1114,7 +1157,7 @@ void kernel_reset(void) {
     heap_size = 0;
     if (phys_bits) memset(phys_bits, 0, PHYS_PAGES / 8);  // (guest memory is wiped too: runtime/main.c)
     phys_pages = phys_top = 0;
-    tls_next = TLS_BASE;
+    tls_next = 0;
     next_thread_id = 0x50;
     g_rt_unwind = 0;
     pthread_mutex_unlock(&g_klock);
@@ -1153,6 +1196,21 @@ static void dump_threads_(bool running_only) {
             const char *fl = loader_symbol_at(t->last_fn_lr, &o2);
             LOG("[hang]   last fn %llx %s+%llx (from %llx %s+%llx)\n", (unsigned long long)t->last_fn, fn ? fn : "?",
                 (unsigned long long)off, (unsigned long long)t->last_fn_lr, fl ? fl : "?", (unsigned long long)o2);
+        }
+        if (g_guest.a32) {  // (a 32-bit game: its own registers, and its frame chain - r11, [fp] the caller's, [fp + 4] lr)
+            uint64_t o2;
+            const char *ln = loader_symbol_at(GUEST_WINDOW + c->r[14], &o2);
+            LOG("[hang]   r0-r3 %x %x %x %x r4-r7 %x %x %x %x lr %x %s+%llx sp %x\n", c->r[0], c->r[1], c->r[2], c->r[3], c->r[4],
+                c->r[5], c->r[6], c->r[7], c->r[14], ln ? ln : "?", (unsigned long long)o2, c->r[13]);
+            uint32_t fp = c->r[11];
+            for (int i = 0; i < 16 && fp >= 0x200000 && !(fp & 3); i++) {
+                uint32_t ra = *(uint32_t *)(uintptr_t)(GUEST_WINDOW + fp + 4), next = *(uint32_t *)(uintptr_t)(GUEST_WINDOW + fp);
+                const char *n = loader_symbol_at(GUEST_WINDOW + ra, &o2);
+                LOG("[hang]     #%d %x %s+%llx\n", i, ra, n ? n : "?", (unsigned long long)o2);
+                if (next <= fp) break;
+                fp = next;
+            }
+            continue;
         }
         const char *ln = loader_symbol_at(c->x[30], &off);
         LOG("[hang]   pc %llx lr %llx %s+%llx sp %llx x0 %llx x1 %llx x2 %llx\n", (unsigned long long)c->pc,

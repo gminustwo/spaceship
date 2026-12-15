@@ -4,8 +4,8 @@
 
 #include "rt.h"
 
-#define STACK_BASE (GUEST_WINDOW + 0x200000000ull)  // (rt.h)
-#define STACK_SIZE 0x0040000000ull
+#define STACK_BASE (g_guest.stack)  // (rt.h; 64-bit: +8 GB, 1 GB)
+#define STACK_SIZE (g_guest.stack_size)
 
 typedef enum { KOBJ_THREAD = 1, KOBJ_EVENT, KOBJ_SESSION, KOBJ_SHMEM, KOBJ_TMEM } KType;
 typedef enum { WAIT_NONE = 0, WAIT_MUTEX, WAIT_CONDVAR, WAIT_ARBITER } WaitKind;
@@ -41,6 +41,7 @@ struct KThread {
     jmp_buf unwind;
     bool started, finished;
     volatile uint32_t waits;  // how often it went to sleep so far (first_run)
+    volatile uint32_t wakes;  // how often it was woken (kernel.c wake: a short timed wait sees one while it yields)
     bool debut;               // it hasn't run yet: whoever lets it go on gives way to it once
     int base;                 // its priority apart from a stretch at the top one (core_take); 0: never at it
     _Atomic int running;      // it's in the game's code, not asleep or in the runtime's

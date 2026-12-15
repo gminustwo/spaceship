@@ -428,7 +428,7 @@ typedef struct {
 // The movies' time step, microseconds (CMovieList::Update's dt, each frame: runtime/hle/game.c rt_movie_dt)
 static _Atomic int64_t g_movie_dt = 16667;
 static _Atomic uint64_t g_picture_ns;  // when a game was last given a picture of a movie
-bool movie_on_screen(void) { return g_picture_ns && plat_now_ns() - g_picture_ns < 500000000ull; }  // (gvk_wide.c)
+bool movie_on_screen(void) { return g_picture_ns && plat_now_ns() - g_picture_ns < 500000000ull; }
 void movie_clock_advance(float dt) {
     if (dt > 0 && dt < 1) g_movie_dt = (int64_t)(dt * 1e6f + 0.5f);
 }

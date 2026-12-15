@@ -79,8 +79,9 @@ SERVICE("sm:", sm_handler) {
 }
 
 // ------------------------------------------------------------------ message codec
+// (a 32-bit game's buffers are offsets into the guest window: g2h makes them host addresses)
 static uint64_t buf_addr(const uint32_t *w) {
-    return w[1] | ((uint64_t)(w[2] >> 28) << 32) | ((uint64_t)((w[2] >> 2) & 7) << 36);
+    return g2h(w[1] | ((uint64_t)(w[2] >> 28) << 32) | ((uint64_t)((w[2] >> 2) & 7) << 36));
 }
 
 int ipc_handle_request(Cpu *c, uint32_t handle) {
@@ -117,7 +118,7 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
         for (int i = 0; i < req.nmove; i++) req.move_handles[i] = *p++;
     }
     for (int i = 0; i < nx; i++, p += 2) {
-        req.x[i].addr = p[1] | ((uint64_t)((p[0] >> 12) & 0xF) << 32) | ((uint64_t)((p[0] >> 6) & 0x7) << 36);
+        req.x[i].addr = g2h(p[1] | ((uint64_t)((p[0] >> 12) & 0xF) << 32) | ((uint64_t)((p[0] >> 6) & 0x7) << 36));
         req.x[i].size = p[0] >> 16;
     }
     req.nx = nx;
@@ -138,7 +139,7 @@ int ipc_handle_request(Cpu *c, uint32_t handle) {
         uint32_t *cdesc = raw + raw_words;
         int ncd = cflags == 2 ? 1 : (int)cflags - 2;
         for (int i = 0; i < ncd; i++) {
-            req.c[i].addr = cdesc[2 * i] | ((uint64_t)(cdesc[2 * i + 1] & 0xFFFF) << 32);
+            req.c[i].addr = g2h(cdesc[2 * i] | ((uint64_t)(cdesc[2 * i + 1] & 0xFFFF) << 32));
             req.c[i].size = cdesc[2 * i + 1] >> 16;
         }
         req.nc = ncd;
