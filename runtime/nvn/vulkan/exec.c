@@ -6645,7 +6645,9 @@ static void draw_(CmdRec *r, bool indexed) {
     if ((st.color_state[0] & 1) && blend_dual(st.blend[0])) fkey.rt_kind[1] = RT_KIND_DUAL;
     // NVN's alpha test (nvnColorStateSetAlphaTest: 1 never .. 7 greater-or-equal, 8 always): done in the fragment
     // shader, which Vulkan has no fixed function for (ShaderKey.x_mode bits 3-5; the reference: stage_set rscale[65].y)
-    if (st.color_state[2] >= 1 && st.color_state[2] <= 7) {
+    static int no_atest = -1;  // (test) LARECOMP_NO_ALPHA_TEST=1: not done (as before e577c54)
+    if (no_atest < 0) no_atest = getenv("LARECOMP_NO_ALPHA_TEST") != NULL;
+    if (!no_atest && st.color_state[2] >= 1 && st.color_state[2] <= 7) {
         fkey.x_mode |= (uint8_t)(st.color_state[2] << 3);
         static int said;
         if (!said++) LOG("[nvn] alpha test first used: function %u, reference %.4f\n", st.color_state[2], st.alpha_ref);
@@ -6711,6 +6713,30 @@ static void draw_(CmdRec *r, bool indexed) {
         for (int i = 0; i < nskipn; i++) if (r->x[2] == skipn[i]) SKIP(SKIP_LIST);
         if (g_debug_frame && getenv("LARECOMP_LOG_FSHASH")) LOG("[fshash] fs=%llx hash %016llx\n", (unsigned long long)fs, (unsigned long long)last_hash);
         g_cur_fs_hash = last_hash, g_cur_fs_addr = fs;
+    }
+    {   // (debug) LARECOMP_FS_PRESENCE=<hash>,...: the frames (presented) in which none of these fragment shaders drew
+        static uint64_t want[8];
+        static int nwant = -1;
+        static uint64_t frame = ~0ull, seen_mask, missing;
+        if (nwant < 0) {
+            nwant = 0;
+            for (const char *p = getenv("LARECOMP_FS_PRESENCE"); p && *p && nwant < 8;) {
+                want[nwant++] = strtoull(p, (char **)&p, 16);
+                while (*p == ',') p++;
+            }
+        }
+        if (nwant) {
+            uint64_t f = renderer_present_count();
+            if (f != frame) {
+                if (frame != ~0ull && seen_mask != (1ull << nwant) - 1 && seen_mask) {  // (a 3D frame missing some)
+                    missing++;
+                    LOG("[fspresence] frame %llu: drew %#llx of %#llx (%llu such frames)\n", (unsigned long long)frame,
+                        (unsigned long long)seen_mask, (unsigned long long)((1ull << nwant) - 1), (unsigned long long)missing);
+                }
+                frame = f, seen_mask = 0;
+            }
+            for (int i = 0; i < nwant; i++) if (g_cur_fs_hash == want[i]) seen_mask |= 1ull << i;
+        }
     }
     if (copy_instead_of_stretch(pr, g_cur_fs_hash)) return;
     if (g_debug_frame) debug_draw(pr, r, indexed);
