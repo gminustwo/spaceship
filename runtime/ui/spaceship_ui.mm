@@ -1,8 +1,8 @@
-// The start screen's pictures (liftoff_ui.h). The flowers, leaves, buds and bubbles are painted here, once, into
+// The start screen's pictures (spaceship_ui.h). The flowers, leaves, buds and bubbles are painted here, once, into
 // textures; only the grounds are the games': a picture of each one's title screen, read from the player's own files
 // (romfs data/texture_replace/*.har + .hix - PNGs one after another, and an index by the hash of the texture each
-// stands in for). Nothing of the games ships with Liftoff.
-#include "liftoff_ui.h"
+// stands in for). Nothing of the games ships with Spaceship.
+#include "spaceship_ui.h"
 
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -23,7 +23,7 @@ uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // runtime/nvn/
 void vk_imgui_texture_free(uint64_t id);
 }
 
-namespace liftoff {
+namespace spaceship {
 static const float PI = 3.14159265f;
 static float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static float step01(float a, float b, float x) { x = clamp01((x - a) / (b - a)); return x * x * (3 - 2 * x); }
@@ -170,6 +170,23 @@ static std::vector<Line> strokes(char ch, float *w) {
     case 'F': s = {{{0.50f, 0}, {0, 0}, {0, 1}}, {{0.13f, 0.48f}, {0.42f, 0.48f}}}, *w = 0.50f; break;
     case 'T': s = {{{0, 0}, {0.64f, 0}}, {{0.32f, 0.13f}, {0.32f, 1}}}, *w = 0.64f; break;
     case 'O': s = {arc(0.40f, 0.5f, 0.40f, 0.5f, -90, 262)}, *w = 0.80f; break;
+    case 'S': {  // (its top bowl from the upper right round to the middle, the lower one on to the lower left)
+        Line b = arc(0.28f, 0.255f, 0.27f, 0.245f, -25, -270);
+        add(b, arc(0.28f, 0.745f, 0.28f, 0.255f, -90, 155));
+        s = {b}, *w = 0.56f;
+        break;
+    }
+    case 'P': {
+        Line b = {{0, 1}, {0, 0}, {0.22f, 0}};
+        add(b, arc(0.22f, 0.25f, 0.26f, 0.25f, -90, 90));
+        b.push_back({0, 0.5f});
+        s = {b}, *w = 0.48f;
+        break;
+    }
+    case 'A': s = {{{0, 1}, {0.30f, 0}, {0.60f, 1}}, {{0.15f, 0.62f}, {0.45f, 0.62f}}}, *w = 0.60f; break;
+    case 'C': s = {arc(0.40f, 0.5f, 0.40f, 0.5f, -40, -320)}, *w = 0.76f; break;
+    case 'E': s = {{{0.50f, 0}, {0, 0}, {0, 1}, {0.50f, 1}}, {{0.13f, 0.48f}, {0.42f, 0.48f}}}, *w = 0.50f; break;
+    case 'H': s = {{{0, 0}, {0, 1}}, {{0.56f, 0}, {0.56f, 1}}, {{0.13f, 0.5f}, {0.43f, 0.5f}}}, *w = 0.56f; break;
     case '1': s = {{{0.23f, 0}, {0.23f, 1}}, {{0.02f, 0.17f}, {0.13f, 0.08f}}, {{0, 1}, {0.46f, 1}}}, *w = 0.46f; break;
     case '2': {
         Line b = arc(0.30f, 0.29f, 0.30f, 0.29f, -165, 38);
@@ -257,19 +274,22 @@ static void draw_word(ImDrawList *dl, const Word &w, ImVec2 c, float h, Stage st
 }
 
 float logo(ImDrawList *dl, ImVec2 c, float h) {
-    static const Word w = plant("LIFTOFF", 0.33f, 0.066f, 0.062f, 0.100f);
+    static const Word w = plant("SPACESHIP", 0.33f, 0.066f, 0.062f, 0.100f);
     sprite(dl, T_DOT, c, h * 2.6f, 0, rgba(0, 0, 0, 0.30f));  // (the ground a little darker behind it)
 #if PKG_ONE_GAME && (PKG_TITLES & 0x4u)
-    // Liftoff 3: as Pikmin 3's own name is spelled, the white word and a larger 3 of red flowers after it
+    // Spaceship 3: as Pikmin 3's own name is spelled, the white word and a larger 3 of red flowers after it
     static const Word three = plant("3", 0, 0.090f, 0.066f, 0.122f);
-    float k = 1.18f, total = w.w * h + 0.60f * h + three.w * h * k;
-    float room = ImGui::GetIO().DisplaySize.x * 0.88f;  // (both on the screen: smaller where they'd run off it)
+    float k = 1.18f, total = w.w * h + 0.90f * h + three.w * h * k;
+    // (both on the screen, their flowers' edges too: smaller where they'd run off it)
+    float room = ImGui::GetIO().DisplaySize.x * 0.82f;
     if (total > room) h *= room / total, total = room;
     ImVec2 lc(c.x - total * 0.5f + w.w * h * 0.5f, c.y), tc(c.x + total * 0.5f - three.w * h * k * 0.5f, c.y + h * 0.04f);
     draw_word(dl, w, lc, h, FLOWER, ImVec4(1, 1, 1, 1), 0.15f, 1.0f, 1);
     draw_word(dl, three, tc, h * k, FLOWER, ImVec4(0.96f, 0.20f, 0.16f, 1), 1.05f, 0.5f, 1);
     return total;
 #else
+    float room = ImGui::GetIO().DisplaySize.x * 0.85f;  // (on the screen, its flowers' edges too: smaller where it'd run off it)
+    if (w.w * h > room) h = room / w.w;
     draw_word(dl, w, c, h, FLOWER, ImVec4(1, 1, 1, 1), 0.15f, 1.0f, 1);
     return w.w * h;
 #endif
@@ -297,7 +317,7 @@ void bubble(ImDrawList *dl, ImVec2 c, float r, int title, Stage stage, float lit
 }
 
 // ------------------------------------------------------------------ the ground
-// Liftoff 1: the leaves around Pikmin 1's title; Liftoff 2: the maple leaves of Pikmin 2's
+// Spaceship 1: the leaves around Pikmin 1's title; Spaceship 2: the maple leaves of Pikmin 2's
 static const struct { const char *file; uint64_t hash; ImVec4 uv; } k_ground[TITLE_COUNT] = {  // (TITLE_PIKMIN1, 2)
     {"title", 0x6b81712e99a8f2d0ull, ImVec4(0.04f, 0.08f, 0.96f, 0.90f)},
     {"Title", 0xd26f0399716387b0ull, ImVec4(0.06f, 0.13f, 0.95f, 0.93f)},
@@ -329,7 +349,7 @@ static std::vector<uint8_t> har_file(const std::string &base, uint64_t hash) {
 
 void load_ground(int i) {
     if (i < 0 || i >= TITLE_COUNT || g_ground[i].state || getenv("LARECOMP_NO_GAME_ART")) return;  // (test: none set up)
-    if (!k_ground[i].file) { g_ground[i].state = 3; return; }  // (none known: Liftoff 3)
+    if (!k_ground[i].file) { g_ground[i].state = 3; return; }  // (none known: Spaceship 3)
     g_ground[i].state = 1;
     std::string base = std::string(title_root(i)) + "/romfs/data/texture_replace/" + k_ground[i].file;
     if (g_readers[i].joinable()) g_readers[i].join();
@@ -479,4 +499,4 @@ void finish() {
     }
     for (auto &t : g_tex) vk_imgui_texture_free(t), t = 0;
 }
-}  // namespace liftoff
+}  // namespace spaceship

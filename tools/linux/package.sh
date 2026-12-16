@@ -1,10 +1,10 @@
 #!/bin/bash
 # tools/linux/package.sh <x86_64|aarch64> (inside the amd64 build container, tools/linux/appimage.sh): the game built
 # against build/linux/<arch>/deps and the game code generator helper (tools/linux/gen_helper.sh) put together
-# as an AppDir and packed by appimagetool: build/dist/Liftoff-<version>-linux-<arch>.AppImage
+# as an AppDir and packed by appimagetool: build/dist/Spaceship-<version>-linux-<arch>.AppImage
 # (named like the macOS / Windows releases).
 # Shipped next to the executable (usr/bin, where runtime/paths.c rt_resource looks): what the start screen
-# builds the game code with on the player's machine (runtime/gamebuild.c: liftoffgen/, zig/ from tools/fetch_zig.sh,
+# builds the game code with on the player's machine (runtime/gamebuild.c: spaceshipgen/, zig/ from tools/fetch_zig.sh,
 # gamelib-src/), the window icon, the start screen font. No game code: that's built from the player's own files. usr/lib: the libraries from deps/ only - glibc, libstdc++, the Vulkan loader and the
 # GPU drivers are the system's (a bundled loader would not find the user's drivers). No game files or fonts.
 set -euo pipefail
@@ -15,10 +15,10 @@ P=$L/deps
 B=$L/game
 APPDIR=$L/AppDir
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-# PACKAGE (runtime/package.h): 12 = Liftoff (Pikmin 1 and 2), 3 = Liftoff 3 (Pikmin 3 Deluxe)
+# PACKAGE (runtime/package.h): 12 = Spaceship (Pikmin 1 and 2), 3 = Spaceship 3 (Pikmin 3 Deluxe)
 PACKAGE=${PACKAGE:-12}
-case $PACKAGE in 12) EXE=liftoff PKGFILE=Liftoff NAME="Liftoff" WHAT="Pikmin 1 and 2" ;;
-    3) EXE=liftoff3 PKGFILE=Liftoff3 NAME="Liftoff 3" WHAT="Pikmin 3 Deluxe" ;;
+case $PACKAGE in 12) EXE=spaceship PKGFILE=Spaceship NAME="Spaceship" WHAT="Pikmin 1 and 2" ;;
+    3) EXE=spaceship3 PKGFILE=Spaceship3 NAME="Spaceship 3" WHAT="Pikmin 3 Deluxe" ;;
     *) echo "PACKAGE must be 12 or 3"; exit 1 ;; esac
 B=$L/game-pkg$PACKAGE
 APPDIR=$L/AppDir-pkg$PACKAGE
@@ -49,18 +49,18 @@ cp docs/icon/icon_1024.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
-[ -d "$L/helper/liftoffgen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
-cp -R "$L/helper/liftoffgen" build/zig "$APPDIR/usr/bin/"
+[ -d "$L/helper/spaceshipgen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
+cp -R "$L/helper/spaceshipgen" build/zig "$APPDIR/usr/bin/"
 mkdir "$APPDIR/usr/bin/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt runtime/cpu32.h \
    "$APPDIR/usr/bin/gamelib-src/"
-sed "s|/usr/bin/liftoff\"|/usr/bin/$EXE\"|" tools/linux/AppRun > "$APPDIR/AppRun" && chmod +x "$APPDIR/AppRun"
+sed "s|/usr/bin/spaceship\"|/usr/bin/$EXE\"|" tools/linux/AppRun > "$APPDIR/AppRun" && chmod +x "$APPDIR/AppRun"
 cp recomplauncher.json "$APPDIR/recomplauncher.json"  # (the launcher reads it from the image)
 sed -e "s|^Name=.*|Name=$NAME|" -e "s|^Comment=.*|Comment=$WHAT, recompiled (bring your own game files)|" \
-    -e "s|^Exec=.*|Exec=$EXE|" -e "s|^Icon=.*|Icon=$EXE|" tools/linux/liftoff.desktop > "$APPDIR/$EXE.desktop"
+    -e "s|^Exec=.*|Exec=$EXE|" -e "s|^Icon=.*|Icon=$EXE|" tools/linux/spaceship.desktop > "$APPDIR/$EXE.desktop"
 cp docs/icon/icon_1024.png "$APPDIR/$EXE.png" && ln -sf "$EXE.png" "$APPDIR/.DirIcon"
 
-# libraries: what liftoff needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
+# libraries: what spaceship needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 SYSTEM_LIBS='^(libc|libm|libdl|libpthread|librt|libresolv|libstdc\+\+|libgcc_s|libvulkan)\.so|^ld-linux'
 todo=("$APPDIR/usr/bin/$EXE")

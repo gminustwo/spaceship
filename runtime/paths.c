@@ -96,7 +96,7 @@ void rt_paths_init(void) {
 #ifdef _WIN32
         snprintf(root, sizeof root, "%s", g_exe_dir);
 #elif defined(__linux__)
-        // (the AppImage is read-only): $XDG_DATA_HOME/liftoff, ~/.local/share/liftoff by default (Liftoff 3: liftoff3)
+        // (the AppImage is read-only): $XDG_DATA_HOME/spaceship, ~/.local/share/spaceship by default (Spaceship 3: spaceship3)
         const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
         if (xdg && *xdg == '/') snprintf(root, sizeof root, "%s/" PKG_DATA, xdg);
         else snprintf(root, sizeof root, "%s/.local/share/" PKG_DATA, home && *home ? home : "/tmp");
@@ -119,10 +119,10 @@ void rt_paths_init(void) {
     }
     if (!getcwd(g_root, sizeof g_root)) snprintf(g_root, sizeof g_root, "%s", root);
     fprintf(stderr, "[paths] data: %s\n", g_root);
-    // The player's own files in user/ (2026-11-29): saves (user/save), settings (user/liftoff.ini) and the session
-    // logs (user/logs: runtime/log.c). An earlier version's save/ and liftoff.ini next to the program move in.
+    // The player's own files in user/ (2026-11-29): saves (user/save), settings (user/spaceship.ini) and the session
+    // logs (user/logs: runtime/log.c). An earlier version's save/ and spaceship.ini next to the program move in.
     mkdir("user", 0755);
-    static const char *const moved[][2] = {{"save", "user" SEP "save"}, {"liftoff.ini", "user" SEP "liftoff.ini"}};
+    static const char *const moved[][2] = {{"save", "user" SEP "save"}, {"spaceship.ini", "user" SEP "spaceship.ini"}};
     for (size_t i = 0; i < sizeof moved / sizeof *moved; i++)
         if (exists(moved[i][0]) && !exists(moved[i][1]))
             fprintf(stderr, "[paths] %s moved into user%s\n", moved[i][0], rename(moved[i][0], moved[i][1]) ? ": FAILED" : "");
@@ -152,7 +152,7 @@ bool rt_resource(const char *name, const char *dev_rel, char *out, size_t n) {
     }
     if (dev_rel) {
         snprintf(c[2], sizeof c[2], "%s" SEP "%s", g_start, dev_rel);
-        snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/liftoff -> repo root
+        snprintf(c[3], sizeof c[3], "%s" SEP ".." SEP "%s", g_exe_dir, dev_rel);  // build/spaceship -> repo root
     }
     for (int i = 0; i < 4; i++)
         if (c[i][0] && exists(c[i])) return (size_t)snprintf(out, n, "%s", c[i]) < n;  // (as is: a venv python must stay a link)
@@ -384,8 +384,8 @@ void rt_copy_saves(const char *from, bool settings) {
         mkdir("cache", 0755);
         fprintf(stderr, "[paths] %s from %s: %s\n", caches[i], from, copy_plain(p, caches[i]) ? "copied" : "not all copied");
     }
-    // (the settings: the earlier copy's user/liftoff.ini, or its liftoff.ini from before 2026-11-29)
-    const char *ini = "user" SEP "liftoff.ini", *from_ini[] = {"user" SEP "liftoff.ini", "liftoff.ini"};
+    // (the settings: the earlier copy's user/spaceship.ini, or its spaceship.ini from before 2026-11-29)
+    const char *ini = "user" SEP "spaceship.ini", *from_ini[] = {"user" SEP "spaceship.ini", "spaceship.ini"};
     if (!settings || getenv("LARECOMP_SETTINGS") || exists(ini)) return;
     for (int i = 0; i < 2; i++) {
         snprintf(p, sizeof p, "%s" SEP "%s", from, from_ini[i]);

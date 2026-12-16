@@ -1,0 +1,377 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Spaceship 3",
+  "repo": "gminustwo/spaceship3",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Pikmin 3 Deluxe v1.1.3 (with its update): its .nup package, or the extracted exefs + romfs",
+      "role": "game",
+      "help": "The folder holding the game's exefs and romfs (extracted with its update), or its .nup package.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "nup"
+          ]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "nup_build_id": "d467f5ad367bbee8"
+      }
+    }
+  ],
+  "prepare": {
+    "program": [
+      "spaceship3.exe",
+      "Spaceship3.AppImage"
+    ],
+    "args": [
+      "--prepare",
+      "--game={input:game}",
+      "--done={data}/spaceship3.prepared"
+    ],
+    "label": "Setting up Pikmin 3 Deluxe",
+    "done": [
+      "{data}/spaceship3.prepared"
+    ]
+  },
+  "start": {
+    "program": [
+      "spaceship3.exe",
+      "Spaceship3.AppImage"
+    ],
+    "args": [
+      "--play",
+      "--done={data}/spaceship3.prepared"
+    ]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/user/spaceship.ini",
+          "if": "{install}/spaceship3.exe"
+        },
+        {
+          "path": "{local}/spaceship3/user/spaceship.ini"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Full screen",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "fullscreen": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fullscreen": "0"
+      }
+    },
+    {
+      "id": "game_fps",
+      "label": "Frame rate",
+      "group": "Video",
+      "help": "60 to 144: the pictures in between the game's own as well; the game itself runs as it was made.",
+      "choices": [
+        {
+          "label": "30 (the game's own frames)",
+          "set": {
+            "game_fps": "30"
+          }
+        },
+        {
+          "label": "60 fps",
+          "set": {
+            "game_fps": "60"
+          }
+        },
+        {
+          "label": "90 fps",
+          "set": {
+            "game_fps": "90"
+          }
+        },
+        {
+          "label": "120 fps",
+          "set": {
+            "game_fps": "120"
+          }
+        },
+        {
+          "label": "144 fps",
+          "set": {
+            "game_fps": "144"
+          }
+        }
+      ],
+      "defaults": {
+        "game_fps": "60"
+      }
+    },
+    {
+      "id": "vsync",
+      "label": "V-Sync",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "vsync": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "vsync": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "vsync": "1"
+      }
+    },
+    {
+      "id": "aspect",
+      "label": "Screen shape",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Fill the window (wider or taller view)",
+          "set": {
+            "aspect": "unlocked"
+          }
+        },
+        {
+          "label": "16:9, with bars",
+          "set": {
+            "aspect": "original"
+          }
+        }
+      ],
+      "defaults": {
+        "aspect": "unlocked"
+      }
+    },
+    {
+      "id": "hud",
+      "label": "HUD placement",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Window edges",
+          "set": {
+            "hud": "edges"
+          }
+        },
+        {
+          "label": "21:9 frame",
+          "set": {
+            "hud": "21:9"
+          }
+        },
+        {
+          "label": "16:9 middle",
+          "set": {
+            "hud": "middle"
+          }
+        }
+      ],
+      "defaults": {
+        "hud": "edges"
+      }
+    },
+    {
+      "id": "preload_shaders",
+      "label": "Preload shaders",
+      "group": "Video",
+      "help": "Build shaders before playing when starting from Spaceship 3's start screen.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "preload_shaders": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "preload_shaders": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "preload_shaders": "1"
+      }
+    },
+    {
+      "id": "show_fps",
+      "label": "Show FPS",
+      "group": "Video",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "show_fps": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "show_fps": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "show_fps": "0"
+      }
+    },
+    {
+      "id": "cheat_stop_day",
+      "label": "Stop the clock",
+      "group": "Cheats",
+      "help": "The day doesn't end: the sun stays where it is.",
+      "advanced": true,
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "cheat_stop_day": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "cheat_stop_day": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "cheat_stop_day": "0"
+      }
+    },
+    {
+      "id": "check_updates",
+      "label": "Check for Spaceship 3 updates",
+      "group": "Updates",
+      "help": "Applies to Spaceship 3's own start screen; RecompLauncher manages its updates independently.",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "check_updates": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "check_updates": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "check_updates": "1"
+      }
+    },
+    {
+      "id": "launch_preload",
+      "label": "Preload before launch",
+      "group": "Video",
+      "in": "args",
+      "help": "Show shader preparation before playing instead of loading alongside the game.",
+      "choices": [
+        {
+          "label": "Off",
+          "args": []
+        },
+        {
+          "label": "On",
+          "args": [
+            "--preload-shaders"
+          ]
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "Cheats",
+      "advanced": true
+    }
+  ],
+  "saves": [
+    "{install}/user/spaceship3/save",
+    "{local}/spaceship3/user/spaceship3/save"
+  ],
+  "folders": {
+    "saves": [
+      {
+        "path": "{install}/user",
+        "if": "{install}/spaceship3.exe"
+      },
+      {
+        "path": "{local}/spaceship3/user"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{install}/user/logs",
+        "if": "{install}/spaceship3.exe"
+      },
+      {
+        "path": "{local}/spaceship3/user/logs"
+      }
+    ],
+    "data": [
+      {
+        "path": "{install}",
+        "if": "{install}/spaceship3.exe"
+      },
+      {
+        "path": "{local}/spaceship3"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Save folder",
+      "open": "saves"
+    },
+    {
+      "id": "logs",
+      "label": "Log folder",
+      "help": "One log per play session, named by its date and time; the newest 10 are kept.",
+      "open": "logs"
+    },
+    {
+      "id": "cache",
+      "label": "Shader cache",
+      "help": "Shaders and pipelines the game has built. Clearing it only helps if graphics look wrong after an update; they are built again on the next start.",
+      "clear": "data/cache"
+    }
+  ],
+  "looks": {
+    "graphics": "vulkan"
+  }
+}

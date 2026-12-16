@@ -112,10 +112,10 @@ static void create_instance(void) {
     uint32_t loader = VK_API_VERSION_1_0;
     PFN_vkEnumerateInstanceVersion eiv = (PFN_vkEnumerateInstanceVersion)vkGetInstanceProcAddr(NULL, "vkEnumerateInstanceVersion");
     if (eiv) eiv(&loader);
-    if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: Liftoff needs Vulkan 1.1 or newer (update the GPU driver)\n");
+    if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: Spaceship needs Vulkan 1.1 or newer (update the GPU driver)\n");
     g_vk.api = loader < VK_API_VERSION_1_3 ? VK_MAKE_API_VERSION(0, 1, VK_API_VERSION_MINOR(loader), 0) : VK_API_VERSION_1_3;
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = PKG_NAME,
-                             .pEngineName = "Liftoff", .apiVersion = g_vk.api};
+                             .pEngineName = "Spaceship", .apiVersion = g_vk.api};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .flags = flags, .pApplicationInfo = &app,
                                .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext,
                                .enabledLayerCount = validate ? 1 : 0, .ppEnabledLayerNames = layers};
@@ -1397,7 +1397,7 @@ void ui_window_init(void) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     settings_load();
     { extern void discord_start(void); discord_start(); }  // (the Discord status: runtime/discord.c)
-    // liftoff.ini steam_controller_direct = 1: SDL drives a Steam Controller itself (its gyro too: Steam Input's
+    // spaceship.ini steam_controller_direct = 1: SDL drives a Steam Controller itself (its gyro too: Steam Input's
     // virtual pad has none) - for Steam Input turned off for this game (runtime/hle/motion.c)
     if (g_settings.steam_controller_direct) SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "1");
 #ifdef __APPLE__

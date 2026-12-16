@@ -11,12 +11,12 @@
 // "Flipper" part draws what the games ask of the Wii's graphics chip with Vulkan (runtime/hle/gvk.c), and its DSP part
 // mixes their sound. Both were built with the same SDK (14.3.0), so they share the SDK module's generated code.
 const Title k_titles[TITLE_COUNT] = {
-    [TITLE_PIKMIN1] = {"liftoff1", "Liftoff 1", "Pikmin 1", "1.1.0", 0x0100AA80194B0000ull,
+    [TITLE_PIKMIN1] = {"spaceship1", "Spaceship 1", "Pikmin 1", "1.1.0", 0x0100AA80194B0000ull,
                        {0x3a, 0x8e, 0x74, 0x4d, 0x8f, 0x65, 0xcd, 0xea}, false, "pikmin1"},
-    [TITLE_PIKMIN2] = {"liftoff2", "Liftoff 2", "Pikmin 2", "1.1.0", 0x0100D680194B2000ull,
+    [TITLE_PIKMIN2] = {"spaceship2", "Spaceship 2", "Pikmin 2", "1.1.0", 0x0100D680194B2000ull,
                        {0x9a, 0x25, 0x7f, 0xab, 0x83, 0x44, 0x42, 0x14}, false, "pikmin2"},
     // Pikmin 3 Deluxe (2020) is 32-bit ARM code drawing with NVN (runtime/arm32.c, runtime/nvn)
-    [TITLE_PIKMIN3] = {"liftoff3", "Liftoff 3", "Pikmin 3 Deluxe", "1.1.3", 0x0100F4C009322000ull,
+    [TITLE_PIKMIN3] = {"spaceship3", "Spaceship 3", "Pikmin 3 Deluxe", "1.1.3", 0x0100F4C009322000ull,
                        {0xd4, 0x67, 0xf5, 0xad, 0x36, 0x7b, 0xbe, 0xe8}, true, "CMCmn", true},
 };
 

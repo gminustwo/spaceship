@@ -1,9 +1,7 @@
-# Liftoff on Android (experimental)
+# Spaceship on Android (experimental)
 
-**Status:** the Android build (arm64-v8a; Vulkan 1.3, so Android 13+ in practice) reaches the title screen in the
-Android 15 emulator on an Apple Silicon Mac (v0.0.6: 40+ fps through the emulator's GPU forwarding, the game at full
-speed). Not tried yet: real phones (Snapdragon / Adreno first), playing past the title screen. Expect a phone not to
-boot the first time: the log says why.
+**Status:** not built for Spaceship yet. These are the steps of the port it started from (arm64-v8a; Vulkan 1.3, so
+Android 13+ in practice); nothing here has been tried with Pikmin.
 
 What's there: the runtime as `libmain.so` in an APK (SDL3's Java activity around it), with SDL3, FFmpeg and shaderc
 built for Android. What isn't: the start screen's setup (it builds the game code with zig, which a phone can't run) -
@@ -17,7 +15,7 @@ NDK (Side by side) 30. The scripts use its SDK, NDK and JDK (`tools/android/env.
 pick others):
 
     tools/android/build_deps.sh          # SDL3, shaderc, FFmpeg for arm64-v8a  (build/android/deps)
-    tools/android/apk.sh                 # -> build/android/Liftoff-<version>-android.apk  (no game code)
+    tools/android/apk.sh                 # -> build/android/Spaceship-<version>-android.apk  (no game code)
 
 `apk.sh` builds the runtime (`libmain.so`), stages it with the libraries and assets in `build/android`, and runs
 Gradle (`android/gradlew`). After it has run once, `android/` also opens as a project in Android Studio: Build >
@@ -35,10 +33,10 @@ Android's guest window at `0x10_0000_0000` - below):
     cd tools
     ./venv/bin/python gen_window.py sdk  <exefs>/sdk  0x1006000000 ../generated-android/sdk --hle ../runtime/hle/hle_symbols.txt --simd asm
     ./venv/bin/python gen_window.py main <exefs>/main 0x1000000000 ../generated-android/main --simd asm
-    cd .. && make PLATFORM=android build/android/build/liftoffgame.so   # (+ .id)
+    cd .. && make PLATFORM=android build/android/build/spaceshipgame.so   # (+ .id)
 
 (Windows: `./venv/Scripts/python`. On a Mac set up for the macOS version, `<exefs>` is
-`~/Library/Application Support/io.github.liftoff/extracted/exefs`. A `liftoffgame.so` made for v0.0.6, at
+`~/Library/Application Support/io.github.spaceship/extracted/exefs`. A `spaceshipgame.so` made for v0.0.6, at
 `0x70_0000_0000` in `generated-aarch64`, isn't loaded any more: the log says so; make it again as above.)
 
 ## Running
@@ -48,8 +46,8 @@ On a device with USB debugging on, or in the emulator:
     tools/android/deploy.sh [game folder] --log
 
 installs the APK, copies the game code library and the game files (`exefs`, `romfs`: about 7 GB the first time) into
-the app's folder on the shared storage (`/sdcard/Android/data/io.github.liftoff/files`, the data root: saves,
-settings and `liftoff.log` live there too), starts the game, and after a minute saves `liftoff.log` and
+the app's folder on the shared storage (`/sdcard/Android/data/io.github.spaceship/files`, the data root: saves,
+settings and `spaceship.log` live there too), starts the game, and after a minute saves `spaceship.log` and
 `logcat.txt` next to the script. The game folder defaults to this checkout's `private/game`, else the macOS / Linux
 version's own `extracted/`.
 
@@ -58,7 +56,7 @@ version's own `extracted/`.
 The arm64 system image runs natively there, so this is the real APK as on a phone - except the GPU: Vulkan goes
 through the emulator to the Mac's MoltenVK, with whatever features that passes on (the renderer wants Vulkan 1.3).
 
-    tools/android/setup_sdk.sh --emulator   # + emulator, Android 15 arm64 image, virtual device "Liftoff"
+    tools/android/setup_sdk.sh --emulator   # + emulator, Android 15 arm64 image, virtual device "Spaceship"
                                             #   (8 GB RAM, 32 GB storage, host GPU)
     tools/android/emulator.sh               # starts it, waits for the boot
     tools/android/deploy.sh --log           # (the first copy of the game files takes a few minutes)
@@ -77,5 +75,5 @@ The keyboard works as on the PC (the emulator passes it through); a controller u
   re-executes itself until it gets its window; an Android app can't, so if something already sits there the log says
   `FATAL: guest address range ... is not free` with what holds it (`[guest] taken:` lines).
 - **Vulkan**: `[vk]` lines name the device and what it lacks (the emulator's, then each phone's driver).
-- **Crashes**: `logcat.txt` has the native backtrace; `build/android/build/libmain.so` and `liftoffgame.so` keep their
+- **Crashes**: `logcat.txt` has the native backtrace; `build/android/build/libmain.so` and `spaceshipgame.so` keep their
   symbols for `ndk-stack` / `llvm-addr2line`.
