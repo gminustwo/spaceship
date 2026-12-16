@@ -1,4 +1,4 @@
-# Liftoff build
+# Spaceship build
 # macOS: clang, SDL3 / FFmpeg / the Vulkan loader + MoltenVK + shaderc from `make deps` (or Homebrew), Vulkan renderer.
 # Windows: MSYS2 UCRT64 shell (see docs/BUILD-windows.md), clang + Vulkan renderer (OpenGL where there's no Vulkan).
 # Linux: clang + Vulkan renderer, x86-64 or aarch64 (see docs/linux.md).
@@ -19,21 +19,21 @@ endif
 # cross build has its own generated-<arch>/ and build/<arch>/; SYSROOT is the target's root filesystem (headers, libs).
 # The games (runtime/title.c lists them too). GAME: the one `make`, `make gen` and the game library are for; its files
 # are in extracted/<game>/{exefs,romfs}. Pikmin 1 and 2 were built with the same SDK module: generated once for both.
-GAMES    := liftoff1 liftoff2 liftoff3
+GAMES    := spaceship1 spaceship2 spaceship3
 # PACKAGE: which program (runtime/package.h). all (the default: a source checkout's, the three games in one - the tests
-# use it); 12 = Liftoff (Pikmin 1 and 2: liftoff.exe); 3 = Liftoff 3 (Pikmin 3 Deluxe: liftoff3.exe, a start screen of
+# use it); 12 = Spaceship (Pikmin 1 and 2: spaceship.exe); 3 = Spaceship 3 (Pikmin 3 Deluxe: spaceship3.exe, a start screen of
 # its own). A package's build goes in build/pkg<PACKAGE> (its sources compiled for it).
 PACKAGE  ?= all
 PKGNUM   := $(if $(filter 12,$(PACKAGE)),12,$(if $(filter 3,$(PACKAGE)),3,0))
-PKGGAMES := $(if $(filter 12,$(PKGNUM)),liftoff1 liftoff2,$(if $(filter 3,$(PKGNUM)),liftoff3,$(GAMES)))
-EXENAME  := $(if $(filter 3,$(PKGNUM)),liftoff3,liftoff)
-PKGFILE  := $(if $(filter 3,$(PKGNUM)),Liftoff3,Liftoff)
+PKGGAMES := $(if $(filter 12,$(PKGNUM)),spaceship1 spaceship2,$(if $(filter 3,$(PKGNUM)),spaceship3,$(GAMES)))
+EXENAME  := $(if $(filter 3,$(PKGNUM)),spaceship3,spaceship)
+PKGFILE  := $(if $(filter 3,$(PKGNUM)),Spaceship3,Spaceship)
 ifneq ($(PKGNUM),0)
 B        ?= build/pkg$(PKGNUM)
 endif
 GAME     ?= $(firstword $(PKGGAMES))
 # Pikmin 3 is 32-bit code (tools/gen32.py), its own SDK (8.2.0)
-SDKGEN   := $(if $(filter liftoff3,$(GAME)),sdk8a32,sdk14)
+SDKGEN   := $(if $(filter spaceship3,$(GAME)),sdk8a32,sdk14)
 GEN      ?= generated
 ifeq ($(PLATFORM),linux)
 HOSTARCH := $(patsubst arm64,aarch64,$(shell uname -m))
@@ -115,7 +115,7 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/liftoffgame.dylib
+GAMELIB  := $(B)/$(GAME)/spaceshipgame.dylib
 GAMELIB_LDFLAGS := -dynamiclib -undefined dynamic_lookup  # (the runtime functions it calls: the app's own)
 GAMELIB_SHARED := -shared -Wl,-undefined,dynamic_lookup  # (the same, for the start screen's build: zig cc)
 else ifeq ($(PLATFORM),android)
@@ -140,7 +140,7 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/liftoffgame.so
+GAMELIB  := $(B)/$(GAME)/spaceshipgame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(EXE)
 GAMELIB_SHARED := -shared
 else ifeq ($(PLATFORM),linux)
@@ -159,7 +159,7 @@ BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/liftoffgame.so
+GAMELIB  := $(B)/$(GAME)/spaceshipgame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
 GAMELIB_SHARED := -shared
 else
@@ -170,7 +170,7 @@ GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h);
 GENFLAGS += -D_FILE_OFFSET_BITS=64 $(GENARCH)
 LDFLAGS  := -fuse-ld=lld -Wl,--stack,16777216 $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale \
             -lwinmm -lole32 -lshell32 -lcomdlg32 -luuid -lshaderc_shared -lcfgmgr32 -lws2_32 \
-            $(if $(RELEASE),-Wl$(comma)--subsystem$(comma)windows)  # release: no console window (log -> liftoff.log)
+            $(if $(RELEASE),-Wl$(comma)--subsystem$(comma)windows)  # release: no console window (log -> spaceship.log)
 BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 BACKEND_OBJ += $(B)/rt/platform/windows_rc.o  # the .exe's icon (Explorer, taskbar)
@@ -178,10 +178,10 @@ VKGL     ?= 1  # Vulkan through pointers, and OpenGL where there's no Vulkan (ru
 WINDRES  ?= windres
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)  # the .mm UI sources are plain C++
-GAMELIB  := $(B)/$(GAME)/liftoffgame.dll
+GAMELIB  := $(B)/$(GAME)/spaceshipgame.dll
 # the runtime functions it calls: exported by the .exe, linked through its import library
-LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/liftoff.dll.a
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/liftoff.dll.a
+LDFLAGS  += -Wl,--export-all-symbols -Wl,--out-implib,$(B)/spaceship.dll.a
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(B)/spaceship.dll.a
 GAMELIB_SHARED := -shared  # (+ the import library: runtime/gamebuild.c)
 endif
 
@@ -215,14 +215,14 @@ GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256
 
 RT_OBJ   := $(patsubst runtime/%.c,$(B)/rt/%.o,$(RT_SRC))
 RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Iruntime/nvn $(DEPINC) $(OSFLAGS) $(WINDOWFLAG) $(VKGLFLAG) \
-            -DLIFTOFF_PACKAGE=$(PKGNUM)
+            -DSPACESHIP_PACKAGE=$(PKGNUM)
 CXXFLAGS := -O2 -g -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -Iruntime -Iruntime/nvn $(DEPINC) $(WINDOWFLAG) $(VKGLFLAG) \
-            -DLIFTOFF_PACKAGE=$(PKGNUM)
+            -DSPACESHIP_PACKAGE=$(PKGNUM)
 # the build's commit and date, on the session log's first lines (runtime/log.c); "-dirty": built with changes not
 # committed. The stamp changes only when they do, so log.o is rebuilt then.
 BUILD_COMMIT := $(shell git rev-parse --short=7 HEAD 2>/dev/null)$(if $(shell git status --porcelain --untracked-files=no 2>/dev/null),-dirty)
 BUILD_DATE   := $(shell date +%Y-%m-%d)
-$(B)/rt/log.o: RTFLAGS += -DLIFTOFF_COMMIT='"$(or $(BUILD_COMMIT),unknown)"' -DLIFTOFF_BUILD_DATE='"$(BUILD_DATE)"'
+$(B)/rt/log.o: RTFLAGS += -DSPACESHIP_COMMIT='"$(or $(BUILD_COMMIT),unknown)"' -DSPACESHIP_BUILD_DATE='"$(BUILD_DATE)"'
 $(B)/rt/log.o: $(B)/build_info.stamp
 $(B)/build_info.stamp: FORCE
 	@mkdir -p $(dir $@)
@@ -274,7 +274,7 @@ $(B)/rt/%.o: runtime/%.cpp $(RT_HDRS)
 
 # NVIDIA DLSS (runtime/nvn/dlss.h). NVIDIA's SDK has its own license: it is not in this repository and not shipped.
 # Linux: make NGX_SDK=<a clone of github.com/NVIDIA/DLSS> links it in. Windows: the executable needs nothing at build
-# time; tools/build_ngx_bridge_windows.bat builds liftoff_ngx.dll (MSVC) from the same SDK, for next to the exe.
+# time; tools/build_ngx_bridge_windows.bat builds spaceship_ngx.dll (MSVC) from the same SDK, for next to the exe.
 NGX_SDK ?=
 ifneq ($(NGX_SDK),)
 ifeq ($(PLATFORM),linux)
@@ -314,7 +314,7 @@ $(B)/imgui/imgui_impl_%.o: $(IMGUI)/backends/imgui_impl_%.cpp
 # Python: tools/venv (macOS, Linux: bin/python, Windows: Scripts/python.exe)
 PY := $(firstword $(wildcard tools/venv/bin/python) $(wildcard tools/venv/Scripts/python.exe))
 
-ifeq ($(GAME),liftoff3)
+ifeq ($(GAME),spaceship3)
 # (32-bit: guest addresses are offsets into the window - main at 2 MB, the SDK at 34 MB: runtime/arm32.c layout_choose)
 gen: gen-sdk
 	cd tools && ../$(PY) gen32.py main ../extracted/$(GAME)/exefs/main 0x200000 ../$(GEN)/$(GAME)
@@ -347,7 +347,7 @@ $(B)/rt/platform/windows_rc.o: runtime/platform/windows.rc docs/icon/icon.ico ru
 
 VERSION  := $(shell sed -n 's/^\#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
 
-# macOS: build/Liftoff.app, runs on macOS $(APP_MIN)+: the game rebuilt for that in build/mac15 against build/deps
+# macOS: build/Spaceship.app, runs on macOS $(APP_MIN)+: the game rebuilt for that in build/mac15 against build/deps
 # (`make deps`: SDL3, LGPL FFmpeg, the Vulkan loader, MoltenVK, shaderc, Python, from pinned sources), the generator
 # helper when built (`make gen-helper` after `make deps`), packaged by tools/bundle_macos.sh. No game files or fonts.
 APP_MIN  := 15.0
@@ -356,38 +356,38 @@ deps:
 	MACOS_MIN=$(APP_MIN) tools/build_deps_macos.sh
 app:
 	@[ -f build/deps/lib/libSDL3.0.dylib ] || { echo "make deps first"; exit 1; }
-	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/liftoff
-	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/liftoff
+	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/spaceship
+	MACOS_MIN=$(APP_MIN) tools/bundle_macos.sh $(APP_B)/spaceship
 
-# macOS release disk image (the .app + an Applications shortcut to drag it onto): build/dist/Liftoff-<v>-macOS.dmg
+# macOS release disk image (the .app + an Applications shortcut to drag it onto): build/dist/Spaceship-<v>-macOS.dmg
 dmg: app
 	tools/make_dmg.sh
 
-# Windows: build/dist/Liftoff-<version>-windows.zip, top folder "Liftoff/": the exe, what the start screen
+# Windows: build/dist/Spaceship-<version>-windows.zip, top folder "Spaceship/": the exe, what the start screen
 # builds the game code with on the player's machine (make gen-helper,
 # tools/fetch_zig.sh slimmed by tools/zig_slim.sh: its runtime built ahead of time, gamelib-src/, the exe's import library)
 # and the DLLs they load (runs without MSYS2). No game code. The exe is a release build in $(WIN_B):
 # linked against the LGPL FFmpeg from `make deps-windows` (MSYS2's is a GPLv3 build) and without a console window
-# (RELEASE=1: the log goes to liftoff.log next to the exe, fatal errors show a message box). Its DLLs are looked up
+# (RELEASE=1: the log goes to spaceship.log next to the exe, fatal errors show a message box). Its DLLs are looked up
 # with build/deps-win/bin first (the FFmpeg DLL names are the same as MSYS2's GPL ones). vulkan-1.dll is left
 # out: every Vulkan driver installs the loader in System32. Saves and game files go next to the exe at run time.
 # The zip's exe is stripped (strip -s: no DWARF or COFF symbol table - 12 MB down to 3 MB, and no data appended after
 # its sections, which virus scanners' heuristics flag as an "overlay"); code, data, exports and relocations stay
-# byte for byte, so the game code's import library and a crash log's liftoff+<offset> still match. The unstripped
-# exe is kept as build/symbols/liftoff-<version>-windows.exe to read those offsets with:
-# addr2line -fpe build/symbols/liftoff-<version>-windows.exe 0x<0x140000000 + offset>
+# byte for byte, so the game code's import library and a crash log's spaceship+<offset> still match. The unstripped
+# exe is kept as build/symbols/spaceship-<version>-windows.exe to read those offsets with:
+# addr2line -fpe build/symbols/spaceship-<version>-windows.exe 0x<0x140000000 + offset>
 # Needs: Windows 10+ x64, a Vulkan 1.1 driver or newer (runtime/nvn/vulkan/compat.c), an SSE4.2 CPU (checked at startup; GENARCH x86-64-v3, built as
 # x86-64-v2 on the player's PC without AVX2: runtime/gamebuild.c gamebuild_x86_level).
-# One package a time: make dist PACKAGE=12 (Liftoff, Pikmin 1 and 2) / PACKAGE=3 (Liftoff 3) - its folder, exe and zip
-# named for it (Liftoff-<version>-windows.zip, Liftoff3-<version>-windows.zip: the in-game update picks its own by name)
+# One package a time: make dist PACKAGE=12 (Spaceship, Pikmin 1 and 2) / PACKAGE=3 (Spaceship 3) - its folder, exe and zip
+# named for it (Spaceship-<version>-windows.zip, Spaceship3-<version>-windows.zip: the in-game update picks its own by name)
 DIST     := build/dist/$(PKGFILE)
 WIN_B    := build/win-release$(if $(filter-out 0,$(PKGNUM)),-pkg$(PKGNUM))
 deps-windows:
 	tools/build_deps_windows.sh
 dist:
-	@[ "$(PKGNUM)" != 0 ] || { echo "make dist PACKAGE=12 (Liftoff: Pikmin 1 and 2) or PACKAGE=3 (Liftoff 3: Pikmin 3 Deluxe)"; exit 1; }
+	@[ "$(PKGNUM)" != 0 ] || { echo "make dist PACKAGE=12 (Spaceship: Pikmin 1 and 2) or PACKAGE=3 (Spaceship 3: Pikmin 3 Deluxe)"; exit 1; }
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
-	@[ -d build/helper/liftoffgen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
+	@[ -d build/helper/spaceshipgen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
 	@[ -f build/ffx/amd_fidelityfx_upscaler_vk.dll ] || { echo "tools/fetch_ffx.sh first (AMD FSR 3 / 4)"; exit 1; }
 	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 PACKAGE=$(PACKAGE) $(WIN_B)/$(EXENAME).exe
@@ -395,9 +395,9 @@ dist:
 	rm -rf "$(DIST)" && mkdir -p "$(DIST)/gamelib-src"
 	strip -s -o "$(DIST)/$(EXENAME).exe" $(WIN_B)/$(EXENAME).exe  # (no debug info or symbols: see above)
 	mkdir -p build/symbols && cp $(WIN_B)/$(EXENAME).exe build/symbols/$(EXENAME)-$(VERSION)-windows.exe
-	cp $(WIN_B)/liftoff.dll.a "$(DIST)/"
+	cp $(WIN_B)/spaceship.dll.a "$(DIST)/"
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
-	cp -R build/helper/liftoffgen "$(DIST)/"
+	cp -R build/helper/spaceshipgen "$(DIST)/"
 	cp -R build/zig-slim "$(DIST)/zig"
 	cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
 	    runtime/cpu32.h "$(DIST)/gamelib-src/"
@@ -423,24 +423,24 @@ GEN_PY  ?= py -3.12
 GEN_VPY := build/gen-venv/Scripts/python.exe
 endif
 
-# The game code generator, the same way (tools/liftoffgen.spec): build/helper/liftoffgen/, shipped as liftoffgen/ next to the exe or
+# The game code generator, the same way (tools/spaceshipgen.spec): build/helper/spaceshipgen/, shipped as spaceshipgen/ next to the exe or
 # in Contents/Resources. The start screen's setup runs it on the player's own game files (runtime/gamebuild.c).
 gen-helper: build/gen-venv/.ok
 	$(if $(filter windows,$(PLATFORM)),USERPROFILE="$$(cygpath -w ~ 2>/dev/null || echo $$HOME)") \
 	$(GEN_VPY) -m PyInstaller --noconfirm --clean --log-level WARN --distpath build/helper --workpath build/pyinstaller \
-	    tools/liftoffgen.spec
-	$(if $(filter windows,$(PLATFORM)),$(GEN_VPY) tools/pe_no_cfg.py build/helper/liftoffgen/liftoffgen.exe)
-	@du -sh build/helper/liftoffgen
+	    tools/spaceshipgen.spec
+	$(if $(filter windows,$(PLATFORM)),$(GEN_VPY) tools/pe_no_cfg.py build/helper/spaceshipgen/spaceshipgen.exe)
+	@du -sh build/helper/spaceshipgen
 
 build/gen-venv/.ok:
 	$(GEN_PY) -m venv build/gen-venv
 	$(GEN_VPY) -m pip install -q capstone==5.0.9 unicorn==2.1.4 lz4==4.4.5 pyinstaller==6.22.3
 	touch $@
 
-# Linux: build/dist/Liftoff-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
+# Linux: build/dist/Spaceship-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
 # FFmpeg, shaderc and the game code generator helper inside; the Vulkan loader and GPU drivers are the system's.
 # `make appimage` (ARCH: this machine's, or aarch64 cross-compiled; PACKAGE=12 or 3), `make appimages` both. See docs/linux.md.
-APPIMAGE_PKG := $(if $(filter 0,$(PKGNUM)),12,$(PKGNUM))  # (PACKAGE=12 by default; PACKAGE=3: Liftoff 3)
+APPIMAGE_PKG := $(if $(filter 0,$(PKGNUM)),12,$(PKGNUM))  # (PACKAGE=12 by default; PACKAGE=3: Spaceship 3)
 appimage:
 	PACKAGE=$(APPIMAGE_PKG) tools/linux/appimage.sh $(ARCH)
 appimages:

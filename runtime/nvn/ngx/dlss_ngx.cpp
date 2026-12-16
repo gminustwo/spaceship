@@ -1,5 +1,5 @@
 // NVIDIA DLSS super resolution through the NGX SDK (see runtime/nvn/dlss.h): the only code that calls NGX. Built into
-// liftoff_ngx.dll with MSVC on Windows (tools/build_ngx_bridge_windows.bat), compiled into the executable on Linux
+// spaceship_ngx.dll with MSVC on Windows (tools/build_ngx_bridge_windows.bat), compiled into the executable on Linux
 // (runtime/nvn/vulkan/dlss.cpp includes it).
 #include "../dlss.h"
 #include <stdarg.h>

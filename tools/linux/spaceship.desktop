@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Liftoff
+Name=Spaceship
 Comment=Pikmin 1 and 2, recompiled (bring your own game files)
-Exec=liftoff
-Icon=liftoff
+Exec=spaceship
+Icon=spaceship
 Categories=Game;
 Terminal=false

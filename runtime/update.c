@@ -1,7 +1,7 @@
 // In-app updates (issue #36: "will this launcher allow you to update from the gui rather than having to manually
 // replace file and folder?"). The start screen asks GitHub for the latest release (Settings > Prelaunch: Check for
 // updates, on by default) and, when it's newer, offers it:
-// - Windows (a release folder: liftoffgen/ next to the exe): its zip downloaded and unpacked into update/, then the
+// - Windows (a release folder: spaceshipgen/ next to the exe): its zip downloaded and unpacked into update/, then the
 //   program files swapped in place - the ones there now renamed to <name>.old-update (a running exe and the DLLs it
 //   has loaded can be renamed, not overwritten), the new ones moved in - so a Steam or Playnite shortcut keeps
 //   working; game files, saves, settings, caches aren't in the zip and stay. Started again: the .old-update files
@@ -37,7 +37,7 @@ extern const char *rt_version(void);  // runtime/ui/launcher.mm
 
 // The newest release, pre-releases too (GitHub's releases/latest leaves those out): the first of the list, which
 // runs newest first
-#define LATEST "https://api.github.com/repos/gminustwo/liftoff/releases?per_page=1"
+#define LATEST "https://api.github.com/repos/" PKG_REPO "/releases?per_page=1"  // (runtime/package.h)
 
 #if defined(_WIN32)
 #define ASSET_END "-windows.zip"
@@ -197,7 +197,7 @@ static bool copy_installs(void) {
 #ifdef _WIN32
     char dir[1024], p[1100];
     if (!exe_dir(dir, sizeof dir)) return false;
-    snprintf(p, sizeof p, "%s/liftoffgen/liftoffgen.exe", dir);  // (a release folder, not a build from source)
+    snprintf(p, sizeof p, "%s/spaceshipgen/spaceshipgen.exe", dir);  // (a release folder, not a build from source)
     return exists(p);
 #elif defined(__APPLE__) || defined(__ANDROID__)
     return false;
@@ -220,7 +220,7 @@ static void *check_thread(void *arg) {
     remove(out);
     const char *list = getenv("LARECOMP_UPDATE_LIST");  // (test: another release list, e.g. a file:// one)
     const char *argv[] = {curl, "-fsSL", "--max-time", "20", "-H", "Accept: application/vnd.github+json",
-                          "-A", "Liftoff-updater", "-o", out, list && *list ? list : LATEST, NULL};
+                          "-A", "Spaceship-updater", "-o", out, list && *list ? list : LATEST, NULL};
     PlatProc p = plat_spawn(argv, log, false);
     int r = p ? plat_proc_wait(p, true) : -1;
     size_t len = 0;
@@ -241,7 +241,7 @@ static void *check_thread(void *arg) {
     for (const char *at = j; (at = strstr(at, "\"browser_download_url\":"));) {
         char url[400];
         const char *end = json_str(at, "browser_download_url", url, sizeof url);
-        // (and named for this program: Liftoff-<version>... or Liftoff3-<version>... - runtime/package.h)
+        // (and named for this program: Spaceship-<version>... or Spaceship3-<version>... - runtime/package.h)
         size_t ul = strlen(url), el = strlen(ASSET_END);
         const char *file = strrchr(url, '/');
         file = file ? file + 1 : url;
@@ -280,7 +280,7 @@ void update_check_start(bool force) {
     if (!force && rt_dev_mode() && !getenv("LARECOMP_UPDATE_FROM")) {  // (a source checkout: no network in tests)
         char dir[1024], p[1100];
         if (!exe_dir(dir, sizeof dir)) return;
-        snprintf(p, sizeof p, "%s/liftoffgen", dir);
+        snprintf(p, sizeof p, "%s/spaceshipgen", dir);
         if (!exists(p)) return;
     }
     pthread_mutex_lock(&g_lock);
@@ -301,7 +301,7 @@ static bool download(const char *url, const char *path, uint64_t size, char *why
     if (!find_curl(curl, sizeof curl)) { snprintf(why, n, "no curl on this system"); return false; }
     snprintf(log, sizeof log, "%s/cache/update.log", rt_data_root());
     remove(path);
-    const char *argv[] = {curl, "-fsSL", "--retry", "2", "-A", "Liftoff-updater", "-o", path, url, NULL};
+    const char *argv[] = {curl, "-fsSL", "--retry", "2", "-A", "Spaceship-updater", "-o", path, url, NULL};
     PlatProc p = plat_spawn(argv, log, false);
     if (!p) { snprintf(why, n, "curl didn't start"); return false; }
     int r;
@@ -376,7 +376,7 @@ static void *install_thread(void *arg) {
     if (exe_dir(dir, sizeof dir)) {
         snprintf(upd, sizeof upd, "%s/update", dir);
         mkdir(upd, 0755);
-        snprintf(zip, sizeof zip, "%s/Liftoff-%s%s", upd, u.tag, ASSET_END);
+        snprintf(zip, sizeof zip, "%s/Spaceship-%s%s", upd, u.tag, ASSET_END);
         snprintf(staging, sizeof staging, "%s/staging", upd);
         set_state(UPD_DOWNLOADING, "");
         if (download(u.asset, zip, u.size, why, sizeof why)) {
@@ -390,7 +390,7 @@ static void *install_thread(void *arg) {
             snprintf(log, sizeof log, "%s/cache/update.log", rt_data_root());
             PlatProc p = exists(tar) ? plat_spawn(argv, log, true) : 0;
             int r = p ? plat_proc_wait(p, true) : -1;
-            snprintf(fresh, sizeof fresh, "%s/" PKG_FILE, staging);  // (the zip's folder: Liftoff, Liftoff3)
+            snprintf(fresh, sizeof fresh, "%s/" PKG_FILE, staging);  // (the zip's folder: Spaceship, Spaceship3)
             char exe[1500];
             snprintf(exe, sizeof exe, "%s/" PKG_EXE ".exe", fresh);
             if (r != 0 || !exists(exe)) snprintf(why, sizeof why, "the download couldn't be unpacked (tar %d)", r);
@@ -399,7 +399,7 @@ static void *install_thread(void *arg) {
         }
         remove(zip);
         rmdir(upd);
-    } else snprintf(why, sizeof why, "where Liftoff is isn't known");
+    } else snprintf(why, sizeof why, "where Spaceship is isn't known");
 #elif !defined(__APPLE__) && !defined(__ANDROID__)
     const char *ai = getenv("APPIMAGE");
     char tmp[1200];

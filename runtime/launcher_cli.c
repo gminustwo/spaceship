@@ -43,10 +43,10 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         else if (!strncmp(a, "--title=", 8)) {  // (which game: runtime/title.c)
             int t = title_find(a + 8);
             if (t < 0) {
-                int other = -1;  // (one of Liftoff's games, in its other program: runtime/package.h)
+                int other = -1;  // (one of Spaceship's games, in its other program: runtime/package.h)
                 for (int k = 0; k < TITLE_COUNT; k++) if (!strcmp(k_titles[k].key, a + 8)) other = k;
                 if (other >= 0) fprintf(stderr, "%s (%s) isn't in %s: it's in %s.\n", k_titles[other].port, k_titles[other].name,
-                                        PKG_NAME, other == TITLE_PIKMIN3 ? "Liftoff 3" : "Liftoff");
+                                        PKG_NAME, other == TITLE_PIKMIN3 ? "Spaceship 3" : "Spaceship");
                 else fprintf(stderr, "No such game: %s. See --help.\n", a + 8);
                 return 2;
             }
@@ -108,7 +108,7 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
     }
     FILE *f = fopen(path, "wb");
     if (!f) return false;
-    bool ok = fprintf(f, "Liftoff %s: %s is set up.\n", version ? version : "", title_now()->port) > 0;
+    bool ok = fprintf(f, "Spaceship %s: %s is set up.\n", version ? version : "", title_now()->port) > 0;
     return fclose(f) == 0 && ok;
 }
 
@@ -126,7 +126,7 @@ void app_cli_help(void) {
             printf("  %-20s %s needs version %s, with its update.\n", "", k_titles[k].name, k_titles[k].version);
     puts("  --prepare --game=<folder or .nup>\n"
          "      Set up that game from its extracted exefs and romfs folders, or its .nup package, without a\n"
-         "      window; exit 0 when ready. Prints progress <0..1> <message>. Details: liftoff-setup.log in the\n"
+         "      window; exit 0 when ready. Prints progress <0..1> <message>. Details: spaceship-setup.log in the\n"
          "      data folder.\n"
          "  --play               Start the prepared game directly.\n"
          "  --preload-shaders    Preload shaders, then play.\n"

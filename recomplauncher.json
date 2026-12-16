@@ -1,8 +1,8 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "name": "Liftoff",
-  "repo": "gminustwo/liftoff",
+  "name": "Spaceship",
+  "repo": "gminustwo/spaceship",
   "inputs": [
     {
       "id": "base",
@@ -13,22 +13,22 @@
     }
   ],
   "prepare": {
-    "program": ["liftoff.exe", "Liftoff.AppImage"],
-    "args": ["--prepare", "--game={input:base}", "--done={data}/liftoff.prepared"],
+    "program": ["spaceship.exe", "Spaceship.AppImage"],
+    "args": ["--prepare", "--game={input:base}", "--done={data}/spaceship.prepared"],
     "label": "Preparing Paper Mario: The Origami King",
-    "done": ["{data}/liftoff.prepared"]
+    "done": ["{data}/spaceship.prepared"]
   },
   "start": {
-    "program": ["liftoff.exe", "Liftoff.AppImage"],
-    "args": ["--play", "--done={data}/liftoff.prepared"]
+    "program": ["spaceship.exe", "Spaceship.AppImage"],
+    "args": ["--play", "--done={data}/spaceship.prepared"]
   },
   "config": [
     {
       "id": "main",
       "format": "ini",
       "file": [
-        { "path": "{install}/user/liftoff.ini", "if": "{install}/liftoff.exe" },
-        { "path": "{local}/liftoff/user/liftoff.ini" }
+        { "path": "{install}/user/spaceship.ini", "if": "{install}/spaceship.exe" },
+        { "path": "{local}/spaceship/user/spaceship.ini" }
       ]
     }
   ],
@@ -91,7 +91,7 @@
       "id": "preload_shaders",
       "label": "Preload shaders",
       "group": "Video",
-      "help": "Build shaders before playing when starting from Liftoff's start screen.",
+      "help": "Build shaders before playing when starting from Spaceship's start screen.",
       "choices": [
         {"label": "Off", "set": {"preload_shaders": "0"}},
         {"label": "On", "set": {"preload_shaders": "1"}}
@@ -165,9 +165,9 @@
     },
     {
       "id": "check_updates",
-      "label": "Check for Liftoff updates",
+      "label": "Check for Spaceship updates",
       "group": "Updates",
-      "help": "Applies to Liftoff's own start screen; RecompLauncher manages its updates independently.",
+      "help": "Applies to Spaceship's own start screen; RecompLauncher manages its updates independently.",
       "choices": [
         {"label": "Off", "set": {"check_updates": "0"}},
         {"label": "On", "set": {"check_updates": "1"}}
@@ -189,19 +189,19 @@
   "groups": [
     { "id": "Cheats", "advanced": true }
   ],
-  "saves": ["{install}/user/save", "{local}/liftoff/user/save"],
+  "saves": ["{install}/user/save", "{local}/spaceship/user/save"],
   "folders": {
     "saves": [
-      { "path": "{install}/user/save", "if": "{install}/liftoff.exe" },
-      { "path": "{local}/liftoff/user/save" }
+      { "path": "{install}/user/save", "if": "{install}/spaceship.exe" },
+      { "path": "{local}/spaceship/user/save" }
     ],
     "logs": [
-      { "path": "{install}/user/logs", "if": "{install}/liftoff.exe" },
-      { "path": "{local}/liftoff/user/logs" }
+      { "path": "{install}/user/logs", "if": "{install}/spaceship.exe" },
+      { "path": "{local}/spaceship/user/logs" }
     ],
     "data": [
-      { "path": "{install}", "if": "{install}/liftoff.exe" },
-      { "path": "{local}/liftoff" }
+      { "path": "{install}", "if": "{install}/spaceship.exe" },
+      { "path": "{local}/spaceship" }
     ]
   },
   "actions": [

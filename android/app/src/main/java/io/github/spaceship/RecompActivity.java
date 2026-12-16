@@ -1,4 +1,4 @@
-package io.github.liftoff;
+package io.github.spaceship;
 
 import org.libsdl.app.SDLActivity;
 

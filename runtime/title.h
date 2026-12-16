@@ -6,7 +6,7 @@
 
 typedef struct {
     const char *key;       // its folder: extracted/<key>/{exefs,romfs}, user/<key>/, build/<key>/ (the game library)
-    const char *port;      // what it's called here: "Liftoff 1"
+    const char *port;      // what it's called here: "Spaceship 1"
     const char *name;      // the game it runs, whose files the player brings: "Pikmin 1"
     const char *version;   // the version its game code is made from ("1.1.0")
     uint64_t title_id;
@@ -27,8 +27,8 @@ const Title *title_now(void);          // the game picked (Pikmin 1 until someth
 int title_index(void);                 // ... as TITLE_*
 void title_set(int index);             // before boot (the start screen, --title, LARECOMP_TITLE)
 bool title_given(void);                // one was asked for (--title, LARECOMP_TITLE), or picked already
-int title_find(const char *key);       // "liftoff1" -> TITLE_PIKMIN1; -1: no such game (in this package)
-bool title_in_package(int index);      // this build runs it (runtime/package.h: Liftoff = 1 and 2, Liftoff 3 = 3)
+int title_find(const char *key);       // "spaceship1" -> TITLE_PIKMIN1; -1: no such game (in this package)
+bool title_in_package(int index);      // this build runs it (runtime/package.h: Spaceship = 1 and 2, Spaceship 3 = 3)
 int title_first(void);                 // the package's first game
 const char *title_root(int index);     // "extracted/<key>" (relative to the data root)
 #ifdef __cplusplus
