@@ -252,22 +252,27 @@ static bool is_texture(const WideCb *w) {
     const VkViewport *v = &w->view;
     return v->width > 0 && v->width < 0.98f * rt_hagi_width() && fabsf(v->height) < 0.98f * rt_hagi_height() && !is_window(w);
 }
+// shape > 1 (wider than 16:9): squeezed sideways about the middle; shape < 1 (taller: 16:10) up and down instead
 static void place(WideCb *w, VkCommandBuffer cb, float shape, float f, bool window) {
-    const float mid = rt_hagi_width() / 2.0f;
+    const bool tall = shape < 0.999f;
+    const float mid = tall ? rt_hagi_height() / 2.0f : rt_hagi_width() / 2.0f, k = tall ? shape : 1.0f / shape;  // (k: f's)
     if (window != w->view_set_own) {
         VkViewport v = w->view;
-        if (window) v.x = mid + (v.x - mid) / shape, v.width /= shape;
+        if (window && tall) v.y = mid + (v.y - mid) * k, v.height *= k;
+        else if (window) v.x = mid + (v.x - mid) * k, v.width *= k;
         fr_viewport(cb, &v);
         w->view_set_own = window;
     }
     VkRect2D r = w->clip;
     if (window || f != 1.0f) {
-        float x0 = r.offset.x, x1 = x0 + r.extent.width;
-        if (window || x1 - x0 < 0.98f * w->view.width) x0 = mid + (x0 - mid) / shape, x1 = mid + (x1 - mid) / shape;  // (part of the picture)
+        float a0 = tall ? r.offset.y : r.offset.x, a1 = a0 + (tall ? r.extent.height : r.extent.width);
+        float span = tall ? fabsf(w->view.height) : w->view.width;
+        if (window || a1 - a0 < 0.98f * span) a0 = mid + (a0 - mid) * k, a1 = mid + (a1 - mid) * k;  // (part of the picture)
         // A menu: nothing beside the middle 16:9, where the games keep what isn't to be seen yet
-        if (!window && g_menu && is_2d(w->proj) && !flat(w->proj)) x0 = fmaxf(x0, mid - mid / shape), x1 = fminf(x1, mid + mid / shape);
-        x0 = fmaxf(roundf(x0), 0), x1 = fmaxf(roundf(x1), x0);
-        r.offset.x = (int32_t)x0, r.extent.width = (uint32_t)(x1 - x0);
+        if (!window && !tall && g_menu && is_2d(w->proj) && !flat(w->proj)) a0 = fmaxf(a0, mid - mid / shape), a1 = fminf(a1, mid + mid / shape);
+        a0 = fmaxf(roundf(a0), 0), a1 = fmaxf(roundf(a1), a0);
+        if (tall) r.offset.y = (int32_t)a0, r.extent.height = (uint32_t)(a1 - a0);
+        else r.offset.x = (int32_t)a0, r.extent.width = (uint32_t)(a1 - a0);
     }
     if (!memcmp(&r, &w->clip_set, sizeof r)) return;
     fr_scissor(cb, &r);
@@ -277,26 +282,29 @@ static void place(WideCb *w, VkCommandBuffer cb, float shape, float f, bool wind
 void wide_draw(WideCb *w, VkCommandBuffer cb, bool indexed, uint32_t count, uint32_t first, int32_t voff) {
     if (!w->proj_state) return;
     const float shape = (float)output_scale_shape();
+    // f: the projection's squeeze, across (wider than 16:9) or up and down (taller: a Steam Deck's 16:10)
+    const bool tall = shape < 0.999f, reshaped = shape > 1.001f || tall;
+    const float fs = tall ? shape : 1.0f / shape;
     float f = 1.0f;
     bool window = false;
-    if (shape > 1.001f || g_wide_trace || world_wanted()) {
+    if (reshaped || g_wide_trace || world_wanted()) {
         float b[4];
-        f = 1.0f / shape;
+        f = fs;
         bool known = is_2d(w->proj) && bounds(w, indexed, count, first, voff, b);
-        if (known && b[0] < -0.985f && b[1] > 0.985f) {
-            // Across the picture. All of it: a fade, a menu's background. A band of it: a movie's bars when it's flat; in
-            // perspective part of a menu's background where there is one (Pikmin 2's file select), else a piece of
-            // something in the middle (its message box's shade)
-            bool all = b[2] < -0.985f && b[3] > 0.985f;
+        if (known && (tall ? b[2] < -0.985f && b[3] > 0.985f : b[0] < -0.985f && b[1] > 0.985f)) {
+            // Across the picture (up and down it, taller). All of it: a fade, a menu's background. A band of it: a
+            // movie's bars when it's flat; in perspective part of a menu's background where there is one (Pikmin 2's
+            // file select), else a piece of something in the middle (its message box's shade)
+            bool all = b[0] < -0.985f && b[1] > 0.985f && b[2] < -0.985f && b[3] > 0.985f;
             if (all && !flat(w->proj)) g_menu = true;
             if (all || flat(w->proj) || g_menu) f = 1.0f;
-            if (all && flat(w->proj) && movie_on_screen()) f = 1.0f / shape;  // (a movie's picture: black beside it)
+            if (all && flat(w->proj) && movie_on_screen()) f = fs;  // (a movie's picture: black beside it)
         }
         if (is_texture(w)) f = 1.0f;
-        else if (shape > 1.001f && is_window(w)) window = true, f = 1.0f;
+        else if (reshaped && is_window(w)) window = true, f = 1.0f;
         if (g_wide_trace && is_2d(w->proj)) {
             if (known) LOG("[trace]   2D %s: x %.3f .. %.3f, y %.3f .. %.3f, %u vertices%s\n", flat(w->proj) ? "flat" : "perspective", b[0], b[1], b[2],
-                           b[3], count, f == 1.0f && shape > 1.001f ? " (not squeezed)" : "");
+                           b[3], count, f == 1.0f && reshaped ? " (not squeezed)" : "");
             else LOG("[trace]   2D: place unknown\n");
         }
     }
@@ -304,23 +312,52 @@ void wide_draw(WideCb *w, VkCommandBuffer cb, bool indexed, uint32_t count, uint
         extern void gvk_copy_world(VkCommandBuffer cb);  // gvk.c
         gvk_copy_world(cb);
     }
-    place(w, cb, shape, f, window);
-    if (w->proj_state == 2 && w->sent == f) return;
+    place(w, cb, reshaped ? shape : 1.0f, f, window);
+    const float sent = tall ? -f : f;  // (which row it went to, too)
+    if (w->proj_state == 2 && w->sent == sent) return;
     float p[16];
     memcpy(p, w->proj, sizeof p);
-    for (int k = 0; k < 4; k++) p[k] *= f;
+    for (int k = 0; k < 4; k++) p[(tall ? 4 : 0) + k] *= f;
     fr_projection(cb, w->layout, w->stages, p);
-    w->proj_state = 2, w->sent = f;
+    w->proj_state = 2, w->sent = sent;
 }
 
 // The games' own culling (tools/patches.py wide): s0, how far out the sides of the view are, as wide as the window's
-void rt_wide_aspect(Cpu *c) {
+static void wide_scale(Cpu *c, double k) {
     uint32_t b = (uint32_t)c->v[0];
     float f;
     memcpy(&f, &b, 4);
-    f *= (float)output_scale_shape();
+    f *= (float)k;
     memcpy(&b, &f, 4);
     c->v[0] = b;  // (writing s0 clears the rest of the register)
+}
+// Pikmin 2's: its sides come from its vertical angle (aspect ratio x its tangent), which a taller window makes larger
+// (rt_tall_angle) - times the shape, the sides stay where they were on 16:9 there too
+void rt_wide_aspect(Cpu *c) { wide_scale(c, output_scale_shape()); }
+// Pikmin 1's: its sides are their own (a taller window's view is as wide as 16:9's)
+void rt_wide_sides(Cpu *c) { wide_scale(c, fmax(output_scale_shape(), 1.0)); }
+// ... and how far up and down it goes, in a window taller than 16:9 (a Steam Deck's 16:10: tools/patches.py tall):
+// Pikmin 1's top and bottom as a slope in s<reg> (larger by 1 / shape), Pikmin 2's half the vertical angle in radians
+// (its tangent larger by as much)
+void rt_tall_slope(Cpu *c, int reg) {
+    double shape = output_scale_shape();
+    if (shape >= 0.999) return;
+    uint32_t b = (uint32_t)c->v[reg];
+    float f;
+    memcpy(&f, &b, 4);
+    f = (float)(f / shape);
+    memcpy(&b, &f, 4);
+    c->v[reg] = b;
+}
+void rt_tall_angle(Cpu *c, int reg) {
+    double shape = output_scale_shape();
+    if (shape >= 0.999) return;
+    uint32_t b = (uint32_t)c->v[reg];
+    float f;
+    memcpy(&f, &b, 4);
+    f = (float)atan(tan(f) / shape);
+    memcpy(&b, &f, 4);
+    c->v[reg] = b;
 }
 
 RT_ON_RESET(wide_reset) {

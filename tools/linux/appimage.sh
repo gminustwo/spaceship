@@ -1,5 +1,6 @@
 #!/bin/bash
-# make appimage ARCH=<x86_64|aarch64>: build/dist/Liftoff-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04
+# make appimage ARCH=<x86_64|aarch64> PACKAGE=<12|3>: build/dist/Liftoff-<version>-linux-<arch>.AppImage (Pikmin 1
+# and 2) or Liftoff3-<version>-linux-<arch>.AppImage (Pikmin 3 Deluxe: runtime/package.h), built in Ubuntu 22.04
 # containers (podman; tools/linux/Containerfile) so it runs on glibc 2.35+ distributions. Everything is built inside
 # the amd64 container - aarch64 cross-compiled against the arm64 image's root filesystem (build/linux/aarch64/sysroot)
 # - except the generator helpers, which PyInstaller freezes in a container of their own arch (arm64: QEMU, binfmt).
@@ -17,7 +18,7 @@ image() {  # arch -> tag (built once, then cached by podman)
 run() {  # image, command...: the checkout mounted at /src (JOBS=<n>: the builds' parallel jobs, default all cores)
     local img=$1; shift
     podman run --rm --arch "${img##*:}" -v "$PWD:/src" -w /src -e SYSROOT=/src/build/linux/aarch64/sysroot \
-        -e JOBS="${JOBS:-}" "$img" "$@"
+        -e JOBS="${JOBS:-}" -e PACKAGE="${PACKAGE:-12}" "$img" "$@"
 }
 
 # an arm64 machine (an Apple Silicon Mac's podman VM, an ARM Linux box) builds the aarch64 AppImage natively, all in

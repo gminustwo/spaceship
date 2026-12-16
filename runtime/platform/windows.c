@@ -1,5 +1,6 @@
 // Windows host layer (runtime/platform.h).
 #include <windows.h>
+#include "../package.h"
 #include <tlhelp32.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -314,7 +315,7 @@ static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("ssse3")) return;
     MessageBoxA(NULL, "Liftoff needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
-                "Liftoff", MB_ICONERROR | MB_OK);
+                PKG_NAME, MB_ICONERROR | MB_OK);
     ExitProcess(1);
 }
 
@@ -356,7 +357,7 @@ void plat_fatal_notice(void) {
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    MessageBoxA(NULL, text, "Liftoff", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, text, PKG_NAME, MB_ICONERROR | MB_OK);
 }
 
 // Windows' accessibility shortcuts - Shift pressed five times (Sticky Keys), right Shift held 8 s (Filter Keys), Num

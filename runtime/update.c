@@ -14,6 +14,7 @@
 // check otherwise); LARECOMP_UPDATE_AUTO=1: install what's found at once and exit (no restart);
 // LARECOMP_UPDATE_LIST=<url>: the release list from there (file:// works: a local zip installed end to end).
 #include "update.h"
+#include "package.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -240,8 +241,11 @@ static void *check_thread(void *arg) {
     for (const char *at = j; (at = strstr(at, "\"browser_download_url\":"));) {
         char url[400];
         const char *end = json_str(at, "browser_download_url", url, sizeof url);
+        // (and named for this program: Liftoff-<version>... or Liftoff3-<version>... - runtime/package.h)
         size_t ul = strlen(url), el = strlen(ASSET_END);
-        if (ul > el && !strcmp(url + ul - el, ASSET_END)) {
+        const char *file = strrchr(url, '/');
+        file = file ? file + 1 : url;
+        if (ul > el && !strcmp(url + ul - el, ASSET_END) && !strncmp(file, PKG_FILE "-", strlen(PKG_FILE) + 1)) {
             snprintf(u.asset, sizeof u.asset, "%s", url);
             for (const char *s = at; s > j; s--)
                 if (!strncmp(s, "\"size\":", 7)) { u.size = strtoull(s + 7, NULL, 10); break; }
@@ -386,9 +390,9 @@ static void *install_thread(void *arg) {
             snprintf(log, sizeof log, "%s/cache/update.log", rt_data_root());
             PlatProc p = exists(tar) ? plat_spawn(argv, log, true) : 0;
             int r = p ? plat_proc_wait(p, true) : -1;
-            snprintf(fresh, sizeof fresh, "%s/Liftoff", staging);
+            snprintf(fresh, sizeof fresh, "%s/" PKG_FILE, staging);  // (the zip's folder: Liftoff, Liftoff3)
             char exe[1500];
-            snprintf(exe, sizeof exe, "%s/liftoff.exe", fresh);
+            snprintf(exe, sizeof exe, "%s/" PKG_EXE ".exe", fresh);
             if (r != 0 || !exists(exe)) snprintf(why, sizeof why, "the download couldn't be unpacked (tar %d)", r);
             else ok = swap_in(dir, fresh, why, sizeof why);
             plat_remove_tree(staging);

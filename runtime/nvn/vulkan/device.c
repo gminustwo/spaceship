@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #endif
 #include <SDL3/SDL.h>
+#include "../../package.h"
 #include <SDL3/SDL_vulkan.h>
 #include <math.h>
 #include <pthread.h>
@@ -113,7 +114,7 @@ static void create_instance(void) {
     if (eiv) eiv(&loader);
     if (loader < VK_API_VERSION_1_1) FATAL("the Vulkan loader is version 1.0: Liftoff needs Vulkan 1.1 or newer (update the GPU driver)\n");
     g_vk.api = loader < VK_API_VERSION_1_3 ? VK_MAKE_API_VERSION(0, 1, VK_API_VERSION_MINOR(loader), 0) : VK_API_VERSION_1_3;
-    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Liftoff",
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = PKG_NAME,
                              .pEngineName = "Liftoff", .apiVersion = g_vk.api};
     VkInstanceCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .flags = flags, .pApplicationInfo = &app,
                                .enabledExtensionCount = n_ext, .ppEnabledExtensionNames = ext,
@@ -1432,7 +1433,7 @@ void ui_window_init(void) {
         bool scripted = v ? atoi(v) != 0 : (getenv("LARECOMP_INPUT") || getenv("LARECOMP_HOST_INPUT") || getenv("LARECOMP_BIND_TEST"));
         if (scripted) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
     }
-    window = SDL_CreateWindow("Liftoff", win_w, win_h, wflags);
+    window = SDL_CreateWindow(PKG_NAME, win_w, win_h, wflags);
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     rt_window_icon(window);
     // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows

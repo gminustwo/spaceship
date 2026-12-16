@@ -65,7 +65,7 @@ bool load() {
 
 bool dlss_compiled(void) { return load(); }
 bool dlss_available(void) { return B.mod && B.available(); }
-const char *dlss_status(void) { return B.mod ? B.status() : "liftoff_ngx.dll not found next to liftoff.exe"; }
+const char *dlss_status(void) { return B.mod ? B.status() : "liftoff_ngx.dll not found next to the program"; }
 uint32_t dlss_instance_extensions(const char **names, uint32_t cap) { return load() ? B.instance_ext(names, cap) : 0; }
 uint32_t dlss_device_extensions(void *i, void *p, const char **names, uint32_t cap) { return B.mod ? B.device_ext(i, p, names, cap) : 0; }
 void dlss_init(void *i, void *p, void *d, void *gi, void *gd) { if (B.mod) B.init(i, p, d, gi, gd); }

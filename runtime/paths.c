@@ -1,5 +1,6 @@
 // Data root and shipped resources (runtime/paths.h).
 #include <SDL3/SDL.h>
+#include "package.h"
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -73,7 +74,7 @@ static bool writable(const char *dir) {
 
 static void fail(const char *msg) {
     fprintf(stderr, "%s\n", msg);
-    if (!prime_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Liftoff", msg, NULL);
+    if (!prime_headless) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PKG_NAME, msg, NULL);
     exit(1);
 }
 
@@ -95,10 +96,10 @@ void rt_paths_init(void) {
 #ifdef _WIN32
         snprintf(root, sizeof root, "%s", g_exe_dir);
 #elif defined(__linux__)
-        // (the AppImage is read-only): $XDG_DATA_HOME/liftoff, ~/.local/share/liftoff by default
+        // (the AppImage is read-only): $XDG_DATA_HOME/liftoff, ~/.local/share/liftoff by default (Liftoff 3: liftoff3)
         const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-        if (xdg && *xdg == '/') snprintf(root, sizeof root, "%s/liftoff", xdg);
-        else snprintf(root, sizeof root, "%s/.local/share/liftoff", home && *home ? home : "/tmp");
+        if (xdg && *xdg == '/') snprintf(root, sizeof root, "%s/" PKG_DATA, xdg);
+        else snprintf(root, sizeof root, "%s/.local/share/" PKG_DATA, home && *home ? home : "/tmp");
 #else
         const char *home = getenv("HOME");
         snprintf(root, sizeof root, "%s/Library/Application Support/" RT_BUNDLE_ID, home && *home ? home : "/tmp");
@@ -108,11 +109,11 @@ void rt_paths_init(void) {
     char msg[1400];
     if (!is_dir(root) || !writable(root) || chdir(root) != 0) {
 #ifdef _WIN32
-        snprintf(msg, sizeof msg, "Liftoff can't write to its folder:\n%s\n\nIt keeps game files, and saves "
-                 "next to the program. Move the \"Liftoff\" folder somewhere you can write to (e.g. Documents or "
+        snprintf(msg, sizeof msg, PKG_NAME " can't write to its folder:\n%s\n\nIt keeps game files, and saves "
+                 "next to the program. Move the \"" PKG_NAME "\" folder somewhere you can write to (e.g. Documents or "
                  "Desktop, not Program Files) and start it again.", root);
 #else
-        snprintf(msg, sizeof msg, "Liftoff can't write to its data folder:\n%s", root);
+        snprintf(msg, sizeof msg, PKG_NAME " can't write to its data folder:\n%s", root);
 #endif
         fail(msg);
     }
@@ -243,7 +244,7 @@ static bool copies_file(char *out, size_t n) {  // false: none here (not Windows
     const char *la = getenv("LOCALAPPDATA"), *env = getenv("LARECOMP_DATA_ROOT");
     char exe[1100];
     if (!la || !*la || (env && *env) || !resolve(g_exe_dir, exe, sizeof exe) || !path_eq(exe, g_root)) return false;
-    snprintf(out, n, "%s\\Liftoff\\copies.txt", la);
+    snprintf(out, n, "%s\\" PKG_NAME "\\copies.txt", la);
     return true;
 #else
     (void)out, (void)n;

@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "../title.h"
+#include "../package.h"
 #include "imgui.h"
 #include "imgui_internal.h"  // (SetKeyOwner)
 #include "option_rows.h"
@@ -104,7 +105,7 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.1a"
+#define LARECOMP_VERSION "v0.0.1b"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
@@ -188,7 +189,7 @@ static void check_title(void) {  // the one picked
 }
 static void check_titles(void) {
     int was = title_index();
-    for (int i = 0; i < TITLE_COUNT; i++) pick_title(i), check_title();
+    for (int i = 0; i < TITLE_COUNT; i++) if (title_in_package(i)) pick_title(i), check_title();
     pick_title(was);
 }
 static liftoff::Stage title_stage(int i) { return g_state[i].empty() ? liftoff::FLOWER : g_has_files[i] ? liftoff::BUD : liftoff::LEAF; }
@@ -1472,7 +1473,8 @@ static void progress_panel(ImVec2 ds, float sc, const char *title, const char *l
 extern "C" void launcher_run(const char *root) {
     (void)root;  // (the game's folder: the one picked here - title_root)
     { extern void settings_load(void); settings_load(); }
-    if (!title_given()) title_set(g_settings.last_title);  // (none asked for: the one played last)
+    const bool asked = title_given();  // (--title / LARECOMP_TITLE: that one, set up or not)
+    if (!asked) title_set(g_settings.last_title);  // (none asked for: the one played last)
     g_root = title_root(title_index());
     auto status = []() -> std::string & { return g_state[title_index()]; };  // (the picked game's: "" ready)
     g_start_screen = 1;
@@ -1530,9 +1532,18 @@ extern "C" void launcher_run(const char *root) {
         fprintf(stderr, "[launcher] removed the old game data image (romfs.bin)\n");
     bool was_package = remove_package_setup();
     check_titles();
+    // the one played last has no game files here (never added, or deleted) while another of this program's games is
+    // set up: that one, so the start screen opens on a game that plays (not when an earlier copy's files are coming)
+    if (!asked && g_earlier.empty() && title_stage(title_index()) == liftoff::LEAF)
+        for (int i = 0; i < TITLE_COUNT; i++)
+            if (title_in_package(i) && title_stage(i) != liftoff::LEAF) {
+                fprintf(stderr, "[launcher] %s isn't set up: %s picked instead\n", k_titles[title_index()].name, k_titles[i].name);
+                pick_title(i);
+                break;
+            }
     g_fade_t0 = g_close_t0 = -1;
     for (int i = 0; i < TITLE_COUNT; i++)
-        if (g_has_files[i]) liftoff::load_ground(i), rt_note_copy();
+        if (title_in_package(i) && g_has_files[i]) liftoff::load_ground(i), rt_note_copy();
     Page page = MAIN;
     if (was_package && !status().empty())
         set_job("Game packages can't be used anymore", true, "Liftoff takes the game's extracted exefs and romfs "
@@ -1573,7 +1584,7 @@ extern "C" void launcher_run(const char *root) {
     runs++;
     // an update (game files there, the game code not built for this version) or an earlier copy found: set up by itself
     // (each game that needs it, one after another: the picked one first, the others as each is done - next_update)
-    auto needs_update = [&](int i) { return g_has_files[i] && !g_state[i].empty() && !g_tried[i]; };
+    auto needs_update = [&](int i) { return title_in_package(i) && g_has_files[i] && !g_state[i].empty() && !g_tried[i]; };
     bool auto_setup = !cut_short && !shot_at && (needs_update(title_index()) || !g_earlier.empty());
     if (auto_setup) g_tried[title_index()] = true;
     if (const char *t = getenv("LARECOMP_LAUNCHER_EXTRACT")) {  // (test) <folder>, or auto: what the start screen
@@ -1762,11 +1773,14 @@ extern "C" void launcher_run(const char *root) {
                 static bool focused_once;
                 bool to_game = !focused_once || g_sync_closed || g_refocus == SETUP;
                 focused_once = true, g_sync_closed = false;
-                float gap = fminf(330 * s, ds.x / (TITLE_COUNT + 0.4f)), r = 98 * s;
+                int ngames = 0;  // (this program's: runtime/package.h)
+                for (int i = 0; i < TITLE_COUNT; i++) ngames += title_in_package(i);
+                float gap = fminf(330 * s, ds.x / (ngames + 0.4f)), r = (PKG_ONE_GAME ? 112 : 98) * s;
                 int was = title_index(), chosen = -1;
-                for (int i = 0; i < TITLE_COUNT; i++) {
+                for (int i = 0, k = 0; i < TITLE_COUNT; i++) {
+                    if (!title_in_package(i)) continue;
                     bool hot = false, mine = busy && i == was;
-                    ImVec2 c(ds.x * 0.5f + (i - (TITLE_COUNT - 1) * 0.5f) * gap, 372 * s);
+                    ImVec2 c(ds.x * 0.5f + (k++ - (ngames - 1) * 0.5f) * gap, (PKG_ONE_GAME ? 380 : 372) * s);
                     if (game_item(i, c, r, s, to_game && i == was, mine, &hot)) chosen = i;
                     if (hot && i != title_index() && !busy) pick_title(i);  // (the one the cursor is on: its ground behind)
                 }

@@ -232,6 +232,10 @@ int rt_cheat_clock2(Cpu *c) {  // Pikmin 2's: stays where it is
 bool widescreen_allowed(void) {  // (Pikmin 3 Deluxe: its cameras widened, runtime/hle/p3wide.c)
     return (!title_now()->nvn || title_now()->a32) && g_settings.aspect == ASPECT_UNLOCKED;
 }
+// A window taller than 16:9 (a Steam Deck's 16:10) filled, the view going further up and down (runtime/nvn/
+// output_scale.c): all three games' cameras are told - Pikmin 1 and 2's projections and culling (gvk_wide.c), Pikmin 3's
+// cameras (p3wide.c)
+bool game_tall_ok(void) { return !title_now()->nvn || title_now()->a32; }
 
 // The NVN renderer's questions about the game's 2D (runtime/nvn/vulkan/exec.c): these games draw with Vulkan
 // themselves (runtime/hle/gvk.c), so nothing of theirs goes through it

@@ -90,6 +90,17 @@ def wide(gen, b):
     return own(gen, b) + ' { extern void rt_wide_aspect(Cpu *); rt_wide_aspect(c); }'
 
 
+def wide1(gen, b):
+    """Pikmin 1's (its sides apart from its top and bottom: runtime/hle/gvk_wide.c rt_wide_sides)."""
+    return own(gen, b) + ' { extern void rt_wide_sides(Cpu *); rt_wide_sides(c); }'
+
+
+def tall(fn, reg):
+    """... and its top and bottom, in a window taller than 16:9 (a Steam Deck's 16:10): s<reg>, set by the instruction
+    at b, further out by as much as the window is taller (runtime/hle/gvk_wide.c rt_tall_slope / rt_tall_angle)."""
+    return lambda gen, b: own(gen, b) + ' { extern void %s(Cpu *, int); %s(c, %d); }' % (fn, fn, reg)
+
+
 def no_damage(gen, b):
     """Pikmin 1 takes a hit off a captain's health (s0 = s1, the health, - s0): not with the cheat on."""
     word(gen, b, 0x1e203820)
@@ -106,7 +117,8 @@ def packs(data, hashed, new, bound):
 # it's given goes in the log (runtime/hle/game.c rt_hagi_assert). The same code in both games.
 GAMES = {
     PIKMIN1_110: dict(patches={0x70001ba120: before('rt_hagi_assert'),
-                               0x70000293b0: wide,  # CullFrustum::update: the aspect ratio for the side planes
+                               0x70000293b0: wide1,  # CullFrustum::update: the aspect ratio for the side planes
+                               0x70000293b8: tall('rt_tall_slope', 3),  # ... the top and bottom planes' (s3)
                                # (the HUD's side pieces: runtime/hle/wide_hud.c)
                                0x7000108e0c: before('rt_hud_load1'),  # P2DScreen::set
                                0x700010918c: before('rt_hud_draw1'),  # P2DScreen::draw
@@ -123,6 +135,7 @@ GAMES = {
                                               0x70002e5308, 0x70002e6208, 0x70002d8534, 0x7000156b50)}, variants={}, light=set()),
     PIKMIN2_110: dict(patches={0x70002a6ae0: before('rt_hagi_assert'),
                                0x7000133794: wide,  # CullFrustum::updatePlanes: aspect ratio x tan(half the angle)
+                               0x7000133784: tall('rt_tall_angle', 11),  # ... half the angle (s11), in radians
                                0x700013e6a8: before('rt_hud_load2'),  # BloGroup::addBlo
                                0x700043dea8: before('rt_hud_draw2'),  # J2DScreen::draw
                                # (cheats: runtime/hle/game.c) Navi::addDamage and the one of a blow that knocks a captain down

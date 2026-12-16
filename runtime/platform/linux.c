@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include "../package.h"
 #ifdef __ANDROID__
 #include <SDL3/SDL_system.h>  // (the app's folders)
 #include <unwind.h>           // (bionic's backtrace() is API 33+)
@@ -229,8 +230,8 @@ void plat_init(void) {
     // (the AppImage is read-only): $XDG_DATA_HOME/liftoff, ~/.local/share/liftoff by default (runtime/paths.c)
     const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
     char dir[900];
-    if (xdg && *xdg == '/') snprintf(dir, sizeof dir, "%s/liftoff", xdg);
-    else snprintf(dir, sizeof dir, "%s/.local/share/liftoff", home && *home ? home : "/tmp");
+    if (xdg && *xdg == '/') snprintf(dir, sizeof dir, "%s/" PKG_DATA, xdg);
+    else snprintf(dir, sizeof dir, "%s/.local/share/" PKG_DATA, home && *home ? home : "/tmp");
     posix_log_to_file(dir);
     require_cpu();
 }

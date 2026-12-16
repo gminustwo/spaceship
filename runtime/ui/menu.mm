@@ -805,13 +805,13 @@ static void tab_display(void) {
     opt_section(settings_on_steam_deck() ? "Steam Deck" : "Steam Deck / handhelds");
     if (opt_button("Preset: Performance (60 fps)",
                    "Sets the options above for 60 fps on a Steam Deck (or a similar handheld): Handheld mode, "
-                   "rendered at the screen's own resolution (1280 x 720 on the Deck), 2x texture filtering, no "
+                   "rendered at the screen's own resolution (1280 x 800 on the Deck), 2x texture filtering, no "
                    "anti-aliasing. Turn on Show FPS to see whether it holds 60 where you play; if not, a lower "
                    "internal resolution (75%) or the Quality preset."))
         settings_steam_deck_preset(60);
     if (opt_button("Preset: Quality (30 fps)",
                    "Sets the options above for the best picture on a Steam Deck: the game's full docked (TV) "
-                   "picture at 1600 x 900, scaled down to the screen, SMAA anti-aliasing, 16x texture filtering, at "
+                   "picture, 900 lines high, scaled down to the screen, SMAA anti-aliasing, 16x texture filtering, at "
                    "the game's original 30 fps. Smoother edges and finer detail than Performance, at half the frame "
                    "rate and more battery."))
         settings_steam_deck_preset(30);
