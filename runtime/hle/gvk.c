@@ -406,19 +406,26 @@ HLE_FUNC("vkDestroySampler", gvk_destroy_sampler) {
 }
 
 // ------------------------------------------------------------------ shaders, pipelines, descriptors
+static uint64_t g_dumped[8192];  // (debug) LARECOMP_GVK_DUMP: the module written as shader_<i>.spv
 HLE_FUNC("vkCreateShaderModule", gvk_create_shader_module) {
     const VkShaderModuleCreateInfo *ci = ARG(const VkShaderModuleCreateInfo *, 1);
     const char *dir = ENV("LARECOMP_GVK_DUMP");
+    int k = -1;
     if (dir) {
         static _Atomic int n;
         char path[512];
-        snprintf(path, sizeof path, "%s/shader_%04d.spv", dir, n++);
+        snprintf(path, sizeof path, "%s/shader_%04d.spv", dir, k = n++);
         FILE *f = fopen(path, "wb");
         if (f) fwrite(ci->pCode, 1, ci->codeSize, f), fclose(f);
     }
     VkResult r = vkCreateShaderModule(g_vk.dev, ci, NULL, ARG(VkShaderModule *, 3));
     if (!r) obj_made(O_SHADER, *ARG(uint64_t *, 3));
+    if (!r && k >= 0) g_dumped[k % 8192] = *ARG(uint64_t *, 3);
     RET(r);
+}
+static int dumped_as(uint64_t module) {  // (debug) a module's file number in LARECOMP_GVK_DUMP, or -1
+    for (int i = 0; i < 8192; i++) if (g_dumped[i] == module) return i;
+    return -1;
 }
 DESTROYS(vkDestroyShaderModule, O_SHADER)
 
@@ -464,6 +471,15 @@ HLE_FUNC("vkCreateGraphicsPipelines", gvk_create_graphics_pipelines) {
     double ms = (double)(plat_now_ns() - t0) / 1e6;
     uint32_t at = g_pipelines += n;
     if (r >= 0) wide_pipelines(n, ARG(const VkGraphicsPipelineCreateInfo *, 3), ARG(VkPipeline *, 5));
+    if (gvk_log() && ENV("LARECOMP_GVK_DUMP"))
+        for (uint32_t i = 0; i < n; i++) {
+            const VkGraphicsPipelineCreateInfo *pc = &ARG(const VkGraphicsPipelineCreateInfo *, 3)[i];
+            char t[200];
+            int l = 0;
+            for (uint32_t k = 0; k < pc->stageCount && l < 150; k++)
+                l += snprintf(t + l, sizeof t - l, " stage %#x shader_%04d", pc->pStages[k].stage, dumped_as((uint64_t)pc->pStages[k].module));
+            GLOG("pipeline %llx:%s\n", (unsigned long long)ARG(uint64_t *, 5)[i], t);
+        }
     for (uint32_t i = 0; i < n; i++) obj_made(O_PIPELINE, ARG(uint64_t *, 5)[i]);  // (NULL: one that failed)
     if (r) LOG("[gvk] vkCreateGraphicsPipelines: %d\n", r);
     static _Atomic uint64_t total_us;  // (their build time all together, for the log)
@@ -487,6 +503,51 @@ HLE_FUNC("vkAllocateDescriptorSets", gvk_allocate_descriptor_sets) {
     RET(r);
 }
 PASS(vkFreeDescriptorSets)
+// (debug, LARECOMP_GVK_PIXEL) the uniform buffers written into descriptor sets: (set, binding) -> buffer, offset
+typedef struct { uint64_t set, buf, off; uint32_t binding; } UboNote;  // (binding: binding * 64 + array element)
+#define UBO_NOTES 65536
+static UboNote *g_ubo;
+static pthread_mutex_t g_ubo_lock = PTHREAD_MUTEX_INITIALIZER;
+static UboNote *ubo_note(uint64_t set, uint32_t binding, bool make) {
+    uint32_t h = (uint32_t)((set * 0x9E3779B97F4A7C15ull + binding) >> 40) & (UBO_NOTES - 1);
+    for (int i = 0; i < 64; i++, h = (h + 1) & (UBO_NOTES - 1)) {
+        UboNote *e = &g_ubo[h];
+        if (e->set == set && e->binding == binding) return e;
+        if (!e->set) { if (!make) return NULL; e->set = set, e->binding = binding; return e; }
+    }
+    return make ? &g_ubo[h] : NULL;
+}
+static void ubo_notes(uint32_t n, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *k) {
+    static int on = -1;
+    if (on < 0) on = getenv("LARECOMP_GVK_PIXEL") != NULL;
+    if (!on) return;
+    pthread_mutex_lock(&g_ubo_lock);
+    if (!g_ubo) g_ubo = calloc(UBO_NOTES, sizeof *g_ubo);
+    for (uint32_t i = 0; i < n; i++)
+        if (w[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && w[i].pBufferInfo)
+            for (uint32_t j = 0; j < w[i].descriptorCount; j++) {
+                UboNote *e = ubo_note((uint64_t)w[i].dstSet, w[i].dstBinding * 64 + w[i].dstArrayElement + j, true);
+                e->buf = (uint64_t)w[i].pBufferInfo[j].buffer, e->off = w[i].pBufferInfo[j].offset;
+            }
+    for (uint32_t i = 0; i < nc; i++)
+        for (uint32_t j = 0; j < k[i].descriptorCount; j++) {
+            const UboNote *f = ubo_note((uint64_t)k[i].srcSet, k[i].srcBinding * 64 + k[i].srcArrayElement + j, false);
+            if (!f) continue;
+            uint64_t b = f->buf, o = f->off;
+            UboNote *e = ubo_note((uint64_t)k[i].dstSet, k[i].dstBinding * 64 + k[i].dstArrayElement + j, true);
+            e->buf = b, e->off = o;
+        }
+    pthread_mutex_unlock(&g_ubo_lock);
+}
+static const uint8_t *ubo_bytes(uint64_t set, uint32_t binding) {
+    if (!g_ubo || !set) return NULL;
+    pthread_mutex_lock(&g_ubo_lock);
+    const UboNote *e = ubo_note(set, binding * 64, false);
+    uint64_t b = e ? e->buf : 0, o = e ? e->off : 0;
+    pthread_mutex_unlock(&g_ubo_lock);
+    return b ? wide_bytes(b, o) : NULL;
+}
+
 HLE_FUNC("vkUpdateDescriptorSets", gvk_update_descriptor_sets) {
     uint32_t n = U32(1);
     const VkWriteDescriptorSet *in = ARG(const VkWriteDescriptorSet *, 2);
@@ -507,6 +568,7 @@ HLE_FUNC("vkUpdateDescriptorSets", gvk_update_descriptor_sets) {
         }
     }
     wide_sets(n, in, U32(3), ARG(const VkCopyDescriptorSet *, 4));
+    ubo_notes(n, in, U32(3), ARG(const VkCopyDescriptorSet *, 4));
     vkUpdateDescriptorSets(g_vk.dev, n, w, U32(3), ARG(const VkCopyDescriptorSet *, 4));
     if (w != few) free(w);
     free(more);
@@ -713,12 +775,77 @@ static void trace_callers(const Cpu *c) {
     }
     TRACE("    by%s\n", t);
 }
+// (debug) LARECOMP_GVK_PIXEL=<frame>:<x>: in that frame, after each draw into a frame buffer with depth (the game's
+// EFB and the like), its column x copied out - build/gvk_pixel.bin, one record a draw: pipeline, caller, image, format,
+// render area y and height, the viewport and projection, 768 bytes of each of three uniform buffers (set 0 bindings 0
+// and 1, set 3 binding 3), then the column's texels (8 bytes each). At 30 fps only (nothing drawn again).
+#define PX_MAX 4096
+#define PX_COL 2048
+static struct { uint64_t frame; int x; bool on; VkBuffer buf; VmaAllocation mem; uint8_t *map; _Atomic uint32_t n;
+                struct { uint64_t pipe, caller, image; uint32_t format, y, h, pad; float view[6], proj[16]; uint8_t ubo[3][768]; } rec[PX_MAX]; } g_px;
+static void px_after_draw(const Cpu *c, VkCommandBuffer cb) {
+    if (!g_px.on) return;
+    CbState *s = cb_state(cb);
+    VkImage img;
+    VkFormat f;
+    if (!world_fb_image(s->fb, &img, &f) || g_px.x < s->area.offset.x || g_px.x >= s->area.offset.x + (int)s->area.extent.width) return;
+    uint32_t i = g_px.n++;
+    if (i >= PX_MAX) return;
+    uint32_t h = s->area.extent.height < PX_COL ? s->area.extent.height : PX_COL;
+    g_px.rec[i].pipe = s->wide.pipe, g_px.rec[i].caller = c->x[30], g_px.rec[i].image = (uint64_t)img;
+    g_px.rec[i].format = (uint32_t)f, g_px.rec[i].y = (uint32_t)s->area.offset.y, g_px.rec[i].h = h;
+    memcpy(g_px.rec[i].view, &s->wide.view, sizeof g_px.rec[i].view), memcpy(g_px.rec[i].proj, s->wide.proj, sizeof g_px.rec[i].proj);
+    {   // set 0 bindings 0 and 1 (TEV colors, fog and the like), set 3 binding 3 (lights, ambient and material colors)
+        const uint64_t sets[3] = {s->wide.others[0], s->wide.others[0], s->wide.set};
+        const uint32_t bind[3] = {0, 1, 3};
+        for (int k = 0; k < 3; k++) {
+            const uint8_t *b = ubo_bytes(sets[k], bind[k]);
+            if (b) memcpy(g_px.rec[i].ubo[k], b, 768); else memset(g_px.rec[i].ubo[k], 0xEE, 768);
+        }
+    }
+    cb_suspend(cb);
+    VkBufferImageCopy r = {.bufferOffset = (VkDeviceSize)i * PX_COL * 8, .bufferRowLength = 1,
+                           .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                           .imageOffset = {g_px.x, s->area.offset.y, 0}, .imageExtent = {1, h, 1}};
+    vkCmdCopyImageToBuffer(cb, img, VK_IMAGE_LAYOUT_GENERAL, g_px.buf, 1, &r);
+}
+static void px_frame(uint64_t f) {  // (at each present: f is the frame recorded from here on)
+    static const char *e = (const char *)1;
+    if (e == (const char *)1) {
+        e = getenv("LARECOMP_GVK_PIXEL");
+        if (e) {
+            g_px.frame = strtoull(e, (char **)&e, 10), g_px.x = *e == ':' ? atoi(e + 1) : 0;
+            VkBufferCreateInfo bi = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)PX_MAX * PX_COL * 8,
+                                     .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+            VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO, .flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT};
+            VmaAllocationInfo info;
+            VK_CHECK(vmaCreateBuffer(g_vk.vma, &bi, &ai, &g_px.buf, &g_px.mem, &info));
+            g_px.map = info.pMappedData;
+        }
+    }
+    if (!g_px.buf) return;
+    g_px.on = f == g_px.frame;
+    if (f != g_px.frame + 3) return;
+    vk_queue_lock();
+    vkDeviceWaitIdle(g_vk.dev);
+    vk_queue_unlock();
+    vmaInvalidateAllocation(g_vk.vma, g_px.mem, 0, VK_WHOLE_SIZE);
+    uint32_t n = g_px.n < PX_MAX ? g_px.n : PX_MAX;
+    FILE *o = fopen("build/gvk_pixel.bin", "wb");
+    if (o) {
+        fwrite(&n, 4, 1, o), fwrite(&g_px.x, 4, 1, o);
+        for (uint32_t i = 0; i < n; i++) fwrite(&g_px.rec[i], sizeof g_px.rec[i], 1, o), fwrite(g_px.map + (size_t)i * PX_COL * 8, 8, PX_COL, o);
+        fclose(o);
+    }
+    LOG("[gvk] pixel history: frame %llu, column %d, %u draws -> build/gvk_pixel.bin\n", (unsigned long long)g_px.frame, g_px.x, n);
+}
 HLE_FUNC("vkCmdDraw", gvk_cmd_draw) {
     TRACE("  draw %u vertices from %u\n", U32(1), U32(3));
     if (g_trace) trace_callers(c);
     cb_resume(ARG(VkCommandBuffer, 0));
     wide_draw(&cb_state(ARG(VkCommandBuffer, 0))->wide, ARG(VkCommandBuffer, 0), false, U32(1), U32(3), 0);
     fr_draw(&cb_state(ARG(VkCommandBuffer, 0))->wide, ARG(VkCommandBuffer, 0), U32(1), U32(2), U32(3), U32(4));
+    px_after_draw(c, ARG(VkCommandBuffer, 0));
 }
 HLE_FUNC("vkCmdDrawIndexed", gvk_cmd_draw_indexed) {
     TRACE("  draw %u indices from %u\n", U32(1), U32(3));
@@ -726,6 +853,7 @@ HLE_FUNC("vkCmdDrawIndexed", gvk_cmd_draw_indexed) {
     cb_resume(ARG(VkCommandBuffer, 0));
     wide_draw(&cb_state(ARG(VkCommandBuffer, 0))->wide, ARG(VkCommandBuffer, 0), true, U32(1), U32(3), (int32_t)U32(4));
     fr_draw_indexed(&cb_state(ARG(VkCommandBuffer, 0))->wide, ARG(VkCommandBuffer, 0), U32(1), U32(2), U32(3), (int32_t)U32(4), U32(5));
+    px_after_draw(c, ARG(VkCommandBuffer, 0));
 }
 HLE_FUNC("vkCmdBeginQuery", gvk_cmd_begin_query) {
     cb_resume(ARG(VkCommandBuffer, 0));
@@ -746,6 +874,7 @@ HLE_FUNC("vkCmdBindPipeline", gvk_cmd_bind_pipeline) {
 }
 // (cmd, bind point, layout, first, n, sets, dynamic offsets: 7 registers, the offsets' pointer in x7)
 HLE_FUNC("vkCmdBindDescriptorSets", gvk_cmd_bind_descriptor_sets) {
+    if (g_trace) for (uint32_t i = 0; i < U32(4); i++) TRACE("  set %u: %llx\n", U32(3) + i, (unsigned long long)ARG(const VkDescriptorSet *, 5)[i]);
     if (U32(1) == VK_PIPELINE_BIND_POINT_GRAPHICS) {
         WideCb *w = &cb_state(ARG(VkCommandBuffer, 0))->wide;
         wide_bind_sets(w, U32(3), U32(4), ARG(const VkDescriptorSet *, 5));
@@ -984,6 +1113,7 @@ HLE_FUNC("vkQueuePresentKHR", gvk_queue_present) {
         extern uint64_t renderer_present_count(void);
         uint64_t f = renderer_present_count() + 1;  // (the frame recorded from here on)
         g_trace = g_wide_trace = next && *next && strtoull(next, NULL, 10) == f;
+        px_frame(f);
         if (g_trace) {
             LOG("[trace] ===== frame %llu\n", (unsigned long long)f);
             next = strchr(next, ',');

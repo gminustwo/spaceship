@@ -7,6 +7,7 @@ typedef struct { VkImage image; VmaAllocation mem; TexBackend back; uint32_t w, 
 void world_view_made(VkImageView view, VkImage image, VkFormat format);   // (the games' objects: which image a pass draws into)
 void world_framebuffer_made(VkFramebuffer fb, uint32_t n, const VkImageView *views);
 void world_pass(VkFramebuffer fb);     // a render pass of the game's frame buffer begins
+bool world_fb_image(VkFramebuffer fb, VkImage *image, VkFormat *format);  // (debug) a frame buffer's color image, as noted
 bool world_wanted(void);               // frames go out as HDR
 // Before the first of the HUD's draws, and before the picture goes to the screen (last: nothing was drawn over it):
 // true when the frame's copy is still to be made (world_copy, outside a render pass)

@@ -49,6 +49,15 @@ void world_pass(VkFramebuffer fb) {
     pthread_mutex_unlock(&g_lock);
 }
 
+bool world_fb_image(VkFramebuffer fb, VkImage *image, VkFormat *format) {
+    bool found = false;
+    pthread_mutex_lock(&g_lock);
+    for (uint32_t i = 0; i < 1024 && !found; i++)
+        if (g_fb[i].key == (uint64_t)fb) *image = g_fb[i].image, *format = g_fb[i].format, found = true;
+    pthread_mutex_unlock(&g_lock);
+    return found;
+}
+
 bool world_due(bool last, bool menu) {
     (void)last;
     if (menu) g_menu = true;  // (a screen of its own: nothing of it is the world)
