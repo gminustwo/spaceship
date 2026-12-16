@@ -9,6 +9,7 @@ typedef struct {
     bool prepare, play, preload, help;
     char game[4096], root[4096], data_root[4096];
     char done[4096];  // --done=<file>: RecompLauncher's prepare.done marker (issue #113), "" without it
+    char games[3][4096];  // --<game>=<folder> (--spaceship1=, ...): with --prepare, set up each of them (title.h order)
 } AppLaunchOptions;
 
 extern bool prime_headless;
@@ -17,6 +18,7 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *out);
 void app_cli_help(void);
 // The same preparation used by the start screen; rt_paths_init must have run. stdout is progress only.
 int prime_prepare(const char *source);
+void prime_prepare_part(int part, int parts);  // (several games set up in one run: this one's share of the progress)
 bool prime_game_ready(const char *root);
 // --done: written once --prepare has the game ready, removed by --play when it isn't any more. The game's own files
 // live in a different place on each platform (next to the exe on Windows, ~/.local/share/spaceship on Linux), and

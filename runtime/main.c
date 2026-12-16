@@ -270,7 +270,19 @@ int main(int argc, char **argv) {
     if (options.prepare) {
         if (!freopen("spaceship-setup.log", "w", stderr)) return 1;
         setvbuf(stderr, NULL, _IONBF, 0);
-        int r = prime_prepare(options.game);
+        // the game picked (--game), or each one named (--spaceship1=, ...: RecompLauncher's setup of a pack)
+        const char *src[TITLE_COUNT] = {0};
+        int cur = title_index(), parts = 0, r = 0;
+        for (int t = 0; t < TITLE_COUNT && t < 3; t++)
+            if (options.games[t][0]) src[t] = options.games[t], parts++;
+        if (!parts) src[cur] = options.game, parts = 1;
+        for (int t = 0, part = 0; t < TITLE_COUNT && r == 0; t++) {
+            if (!src[t]) continue;
+            title_set(t);
+            prime_prepare_part(part++, parts);
+            fprintf(stderr, "[setup] %s from %s\n", title_now()->name, src[t]);
+            r = prime_prepare(src[t]);
+        }
         if (r == 0 && !app_cli_mark_done(options.done, true, rt_version())) {
             fprintf(stderr, "[setup] can't write %s (--done)\n", options.done);
             return 1;

@@ -10,90 +10,127 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "recomplauncher.json"
+MANIFEST = ROOT / "recomplauncher.json"  # Spaceship: Pikmin 1 and 2, a pack of two games
+MANIFEST3 = ROOT / "recomplauncher3.json"  # Spaceship 3: Pikmin 3 Deluxe (make dist PACKAGE=3 ships it as recomplauncher.json)
 SCHEMA = EXE = PARSER = None
+# each program: its manifest, its program's name, its data folder on Linux, its games' keys (runtime/title.c)
+PROGRAMS = [(MANIFEST, "spaceship", "Spaceship.AppImage", ["spaceship1", "spaceship2"]),
+            (MANIFEST3, "spaceship3", "Spaceship3.AppImage", ["spaceship3"])]
 
 
-def load_manifest():
-    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+def load_manifest(path=MANIFEST):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def title_build_ids():
+    """runtime/title.c: each game's key and the build id its setup accepts."""
+    text = (ROOT / "runtime/title.c").read_text(encoding="utf-8")
+    out = {}
+    for key, ids in re.findall(r'\{"(spaceship\d)",[^{]*\{([^}]*)\}', text):
+        out[key] = "".join(b.strip()[2:] for b in ids.split(","))
+    return out
 
 
 class ManifestTests(unittest.TestCase):
     def test_one_file_starts_windows_and_linux(self):
-        m = load_manifest()
-        self.assertEqual(m["repo"], "gminustwo/spaceship")
-        # The exe is tried first; the AppImage name is rebound by the launcher to the downloaded file.
-        self.assertEqual(m["start"]["program"], ["spaceship.exe", "Spaceship.AppImage"])
-        self.assertEqual(m["prepare"]["program"], m["start"]["program"])
+        for path, exe, appimage, _ in PROGRAMS:
+            m = load_manifest(path)
+            self.assertEqual(m["repo"], "gminustwo/" + exe)
+            # The exe is tried first; the AppImage name is rebound by the launcher to the downloaded file.
+            self.assertEqual(m["start"]["program"], [exe + ".exe", appimage])
+            self.assertEqual(m["prepare"]["program"], m["start"]["program"])
 
     def test_done_is_the_file_the_game_writes(self):
         # Issue #113: --prepare writes the file --done names once the game is ready, and --play removes it when the
         # game isn't set up any more; prepare.done must name that same file (in the launcher's {data}: the game's own
         # files are in a different place on Windows and Linux, and prepare.done takes one list for both).
-        m = load_manifest()
-        done = m["prepare"]["done"]
-        self.assertEqual(len(done), 1)
-        self.assertTrue(done[0].startswith("{data}/"))
-        self.assertIn("--done=" + done[0], m["prepare"]["args"])
-        self.assertIn("--done=" + done[0], m["start"]["args"])
+        for path, *_ in PROGRAMS:
+            m = load_manifest(path)
+            done = m["prepare"]["done"]
+            self.assertEqual(len(done), 1)
+            self.assertTrue(done[0].startswith("{data}/"))
+            self.assertIn("--done=" + done[0], m["prepare"]["args"])
+            self.assertIn("--done=" + done[0], m["start"]["args"])
 
     def test_no_prepare_timeout(self):
         # RecompLauncher has no time limit on the step any more (only an hour with no output stops it), and its
         # schema no longer has the field.
-        self.assertNotIn("timeout", load_manifest()["prepare"])
+        for path, *_ in PROGRAMS:
+            self.assertNotIn("timeout", load_manifest(path)["prepare"])
 
     def test_build_id_check_matches_the_game(self):
         # The launcher refuses another version when the folder is picked; it must be the build the setup accepts.
-        text = (ROOT / "runtime/ui/launcher.mm").read_text()
-        line = re.search(r"BUILD_ID\[8\] = \{([^}]*)\}", text).group(1)
-        game_id = "".join(b.strip()[2:] for b in line.split(","))
-        self.assertEqual(load_manifest()["inputs"][0]["check"], {"nup_build_id": game_id})
+        ids = title_build_ids()
+        m = load_manifest(MANIFEST)
+        self.assertEqual([i["check"] for i in m["inputs"]],
+                         [{"nup_build_id": ids["spaceship1"]}, {"nup_build_id": ids["spaceship2"]}])
+        self.assertEqual(load_manifest(MANIFEST3)["inputs"][0]["check"], {"nup_build_id": ids["spaceship3"]})
+
+    def test_each_game_its_input_and_setup_argument(self):
+        # Spaceship is a pack: a tile per game, each with its own optional copy, set up by --<game>=<folder>
+        # (runtime/launcher_cli.c) - one game is enough
+        m = load_manifest(MANIFEST)
+        games = {g["id"]: g for g in m["games"]}
+        for gid, key in (("pikmin1", "spaceship1"), ("pikmin2", "spaceship2")):
+            self.assertEqual(games[gid]["args"], ["--title=" + key])
+            self.assertEqual(games[gid]["inputs"], [gid])
+            self.assertIn("--%s={input:%s}" % (key, gid), m["prepare"]["args"])
+        self.assertTrue(all(i.get("optional") for i in m["inputs"]))
+        m3 = load_manifest(MANIFEST3)
+        self.assertNotIn("games", m3)
+        self.assertIn("--game={input:game}", m3["prepare"]["args"])
 
     def test_matches_the_schema(self):
         if not SCHEMA: self.skipTest("pass --schema to validate against the published schema")
         import jsonschema
-        jsonschema.Draft7Validator(json.loads(SCHEMA.read_text())).validate(load_manifest())
+        for path, *_ in PROGRAMS:
+            jsonschema.Draft7Validator(json.loads(SCHEMA.read_text(encoding="utf-8"))).validate(load_manifest(path))
 
     def test_only_a_package_or_extracted_folder_no_keys(self):
         # The extracted folders, or a .nup package (the same files packed, nothing encrypted: runtime/nup.c)
-        m = load_manifest()
-        self.assertEqual(len(m["inputs"]), 1)
-        self.assertEqual(m["inputs"][0]["formats"], [{"type": "file", "extensions": ["nup"]}, {"type": "folder"}])
-        self.assertFalse(any(i.get("role") == "key" for i in m["inputs"]))
-        text = json.dumps(m).lower()
-        for word in ("prod.keys", "title.keys", "prod-keys", "--keys"):
-            self.assertNotIn(word, text)
+        for path, *_ in PROGRAMS:
+            m = load_manifest(path)
+            for i in m["inputs"]:
+                self.assertEqual(i["formats"], [{"type": "file", "extensions": ["nup"]}, {"type": "folder"}])
+            self.assertFalse(any(i.get("role") == "key" for i in m["inputs"]))
+            text = json.dumps(m).lower()
+            for word in ("prod.keys", "title.keys", "prod-keys", "--keys"):
+                self.assertNotIn(word, text)
 
     def test_data_roots_match_the_game(self):
-        # runtime/paths.c: next to the exe on Windows, ~/.local/share/spaceship on Linux. No --data-root is passed,
-        # so the game picks the same folder the launcher reads.
-        m = load_manifest()
-        self.assertFalse(any("--data-root" in a for a in m["start"]["args"] + m["prepare"]["args"]))
-        self.assertEqual(m["saves"], ["{install}/save", "{local}/spaceship/save"])
-        files = m["config"][0]["file"]
-        self.assertEqual(files[0], {"path": "{install}/spaceship.ini", "if": "{install}/spaceship.exe"})
-        self.assertEqual(files[-1], {"path": "{local}/spaceship/spaceship.ini"})
-        for name in ("saves", "logs", "data"):
-            places = m["folders"][name]
-            self.assertEqual(places[0]["if"], "{install}/spaceship.exe")
-            self.assertNotIn("if", places[-1])
+        # runtime/paths.c: next to the exe on Windows, ~/.local/share/<spaceship or spaceship3> on Linux; saves in
+        # user/<game>/save, settings user/spaceship.ini. No --data-root is passed, so the game picks the same folder
+        # the launcher reads.
+        for path, exe, _, keys in PROGRAMS:
+            m = load_manifest(path)
+            self.assertFalse(any("--data-root" in a for a in m["start"]["args"] + m["prepare"]["args"]))
+            self.assertEqual(m["saves"], ["{install}/user/%s/save" % k for k in keys] +
+                             ["{local}/%s/user/%s/save" % (exe, k) for k in keys])
+            files = m["config"][0]["file"]
+            self.assertEqual(files[0], {"path": "{install}/user/spaceship.ini", "if": "{install}/%s.exe" % exe})
+            self.assertEqual(files[-1], {"path": "{local}/%s/user/spaceship.ini" % exe})
+            for name in ("saves", "logs", "data"):
+                places = m["folders"][name]
+                self.assertEqual(places[0]["if"], "{install}/%s.exe" % exe)
+                self.assertNotIn("if", places[-1])
 
     def test_options_match_real_ini_keys(self):
-        text = (ROOT / "runtime/settings.c").read_text()
+        text = (ROOT / "runtime/settings.c").read_text(encoding="utf-8")
         runtime_keys = set(re.findall(r'put\(o, "([a-z_][a-z_0-9]*) = ', text))
         # Some are written in the same format string after a newline.
         runtime_keys.update(re.findall(r'\\n([a-z_][a-z_0-9]*) = ', text))
-        m = load_manifest()
-        ids = [s["id"] for s in m["settings"]]
-        self.assertEqual(len(ids), len(set(ids)))
-        groups = {g["id"] for g in m["groups"]}
-        for s in m["settings"]:
-            if s.get("in") == "args": continue
-            self.assertIn(s["id"], runtime_keys)
-            if "slider" in s:
-                self.assertLess(s["slider"]["min"], s["slider"]["max"])
-                self.assertGreater(s["slider"]["step"], 0)
-        self.assertTrue(groups <= {s.get("group") for s in m["settings"]})
+        for path, *_ in PROGRAMS:
+            m = load_manifest(path)
+            ids = [s["id"] for s in m["settings"]]
+            self.assertEqual(len(ids), len(set(ids)))
+            groups = {g["id"] for g in m["groups"]}
+            for s in m["settings"]:
+                if s.get("in") == "args": continue
+                self.assertIn(s["id"], runtime_keys)
+                if "slider" in s:
+                    self.assertLess(s["slider"]["min"], s["slider"]["max"])
+                    self.assertGreater(s["slider"]["step"], 0)
+            self.assertTrue(groups <= {s.get("group") for s in m["settings"]})
 
 
 @unittest.skipUnless(EXE, "pass --exe to run native headless smoke tests")

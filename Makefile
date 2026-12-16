@@ -403,7 +403,7 @@ dist:
 	    runtime/cpu32.h "$(DIST)/gamelib-src/"
 	cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$(DIST)/"  # (start screen font, OFL)
 	cp third_party/fonts/Baloo2/OFL.txt "$(DIST)/Baloo2-OFL.txt"
-	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
+	cp $(if $(filter 3,$(PKGNUM)),recomplauncher3.json,recomplauncher.json) "$(DIST)/recomplauncher.json"  # (the launcher's profile: setup, settings, saves; Spaceship 3 has its own)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
 	cp build/ffx/amd_fidelityfx_loader_vk.dll build/ffx/amd_fidelityfx_upscaler_vk.dll build/ffx/AMD-FSR-LICENSE.md "$(DIST)/"  # (FSR 3 / 4)
 	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/$(EXENAME).exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \

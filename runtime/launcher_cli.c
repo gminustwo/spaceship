@@ -53,9 +53,14 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
             title_set(t);
         }
         else {
-            static const char *const names[] = {"--game", "--data-root", "--done"};
-            char *paths[] = {o->game, o->data_root, o->done};
-            for (int k = 0; k < 3; k++) {
+            // (and --<game>=<folder> for each game of this program: RecompLauncher's setup of a pack, one copy each)
+            char names[3 + TITLE_COUNT][64] = {"--game", "--data-root", "--done"};
+            char *paths[3 + TITLE_COUNT] = {o->game, o->data_root, o->done};
+            int nnames = 3;
+            for (int t = 0; t < TITLE_COUNT && t < 3; t++)
+                if (title_in_package(t))
+                    snprintf(names[nnames], sizeof names[0], "--%s", k_titles[t].key), paths[nnames++] = o->games[t];
+            for (int k = 0; k < nnames; k++) {
                 size_t n = strlen(names[k]);
                 if (!strncmp(a, names[k], n) && (a[n] == '=' || !a[n])) {
                     value = a[n] == '=' ? a + n + 1 : i + 1 < argc ? argv[++i] : NULL;
@@ -71,9 +76,10 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         }
     }
     if (o->help) return 0;
-    if ((o->prepare && (!o->game[0] || o->play || o->preload || o->root[0])) ||
-        (!o->prepare && o->game[0])) {
-        fprintf(stderr, "Use --prepare --game=<folder>.\n");
+    bool any = o->game[0];
+    for (int t = 0; t < 3; t++) any |= o->games[t][0] != 0;
+    if ((o->prepare && (!any || o->play || o->preload || o->root[0])) || (!o->prepare && any)) {
+        fprintf(stderr, "Use --prepare --game=<folder> (or --<game>=<folder> for each game).\n");
         return 2;
     }
     if (o->done[0] && !o->prepare && !o->play) {
@@ -81,10 +87,12 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         return 2;
     }
     struct stat st;  // (a folder with the extracted exefs / romfs, or a .nup package: runtime/nup.c)
-    if (o->game[0] && (stat(o->game, &st) || !(S_ISDIR(st.st_mode) || S_ISREG(st.st_mode)))) {
-        fprintf(stderr, "The selected game folder or package is unavailable.\n");
-        return 2;
-    }
+    const char *picked[4] = {o->game, o->games[0], o->games[1], o->games[2]};
+    for (int k = 0; k < 4; k++)
+        if (picked[k][0] && (stat(picked[k], &st) || !(S_ISDIR(st.st_mode) || S_ISREG(st.st_mode)))) {
+            fprintf(stderr, "The selected game folder or package is unavailable: %s\n", picked[k]);
+            return 2;
+        }
     return 0;
 }
 
@@ -127,7 +135,7 @@ void app_cli_help(void) {
     puts("  --prepare --game=<folder or .nup>\n"
          "      Set up that game from its extracted exefs and romfs folders, or its .nup package, without a\n"
          "      window; exit 0 when ready. Prints progress <0..1> <message>. Details: spaceship-setup.log in the\n"
-         "      data folder.\n"
+         "      data folder. --<game>=<folder> instead of --game sets up each game named (--spaceship1=...).\n"
          "  --play               Start the prepared game directly.\n"
          "  --preload-shaders    Preload shaders, then play.\n"
          "  --data-root=<path>    Use this data folder for setup, settings and saves.\n"

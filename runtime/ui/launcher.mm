@@ -370,13 +370,17 @@ static const char *const ALL_CORES_MARK = ".spaceship-setup-all-cores";  // (in 
 static void remove_all_cores_mark(void) { remove(ALL_CORES_MARK); }
 static bool g_half_cores_once;  // (--prepare after a setup on all cores was cut short)
 static std::string g_prepare_source;  // headless setup's validated source
+// where the last headless setup of the game picked came from (one per game: a setup of both, --spaceship1= and
+// --spaceship2=, keeps both)
+static std::string setup_source_file(void) { return std::string(".spaceship-setup-source-") + title_now()->key; }
 static bool note_setup_source(void) {
     if (g_prepare_source.empty()) return true;
-    FILE *f = fopen(".spaceship-setup-source.tmp", "wb");
+    std::string name = setup_source_file(), tmp = name + ".tmp";
+    FILE *f = fopen(tmp.c_str(), "wb");
     if (!f) return false;
     bool ok = fwrite(g_prepare_source.data(), 1, g_prepare_source.size(), f) == g_prepare_source.size();
     ok = fclose(f) == 0 && ok;
-    return ok && plat_replace_file(".spaceship-setup-source.tmp", ".spaceship-setup-source");
+    return ok && plat_replace_file(tmp.c_str(), name.c_str());
 }
 
 static bool build_game_code(void) {
@@ -626,6 +630,15 @@ static std::string setup_source(const char *source) {
     return result + "0:\n0:\n";  // (two empty fields: a stamp written by an earlier version still matches)
 }
 
+// A headless setup of several games (runtime/main.c): this one is part <part> of <parts>, its progress a share of the
+// whole, its messages named after its game
+static int g_part, g_parts = 1;
+extern "C" void prime_prepare_part(int part, int parts) { g_part = part, g_parts = parts > 0 ? parts : 1; }
+static int progress_line(float progress, const std::string &what) {
+    std::string m = g_parts > 1 ? std::string(title_now()->name) + ": " + what : what;
+    return printf("progress %.4f %s\n", (g_part + progress) / g_parts, m.c_str()) < 0 || fflush(stdout) ? 1 : 0;
+}
+
 extern "C" int prime_prepare(const char *source) {
     g_root = title_root(title_index());
     g_src = source ? source : "";
@@ -639,7 +652,7 @@ extern "C" int prime_prepare(const char *source) {
         fprintf(stderr, "[launcher] the last setup, on all processor cores, didn't finish: this one uses half of them\n");
     }
     std::string stamp = setup_source(source), previous;
-    if (FILE *f = fopen(".spaceship-setup-source", "rb")) {
+    if (FILE *f = fopen(setup_source_file().c_str(), "rb")) {
         char buf[1024]; size_t n;
         while ((n = fread(buf, 1, sizeof buf, f))) previous.append(buf, n);
         fclose(f);
@@ -651,7 +664,7 @@ extern "C" int prime_prepare(const char *source) {
             if (!ini || !*ini) ini = "user/spaceship.ini";
             if (!file_exists(ini)) { settings_load(); settings_save(); }
             if (!file_exists(ini)) return 1;
-            return printf("progress 1.0000 Game files ready.\n") < 0 || fflush(stdout) ? 1 : 0;
+            return progress_line(1, "Game files ready.");
         }
         g_src.clear();  // retry/rebuild game code from the already validated files
     }
@@ -672,7 +685,7 @@ extern "C" int prime_prepare(const char *source) {
         if (progress > last + 0.001f || job != last_job || now - last_time > 1000000000ull || !busy) {
             if (progress < last) progress = last;
             // A disconnected launcher's pipe means cancellation too (Linux SIGPIPE is ignored in main).
-            if (printf("progress %.4f %s\n", progress, job.c_str()) < 0 || fflush(stdout))
+            if (progress_line(progress, job))
                 exit(130);  // gamebuild's atexit handler ends its subprocess groups
             last = progress, last_job = job, last_time = now;
         }
@@ -684,7 +697,7 @@ extern "C" int prime_prepare(const char *source) {
             if (!ini || !*ini) ini = "user/spaceship.ini";
             if (!file_exists(ini)) { settings_load(); settings_save(); }
             if (!file_exists(ini)) return 1;
-            return printf("progress 1.0000 Game files ready.\n") < 0 || fflush(stdout) ? 1 : 0;
+            return progress_line(1, "Game files ready.");
         }
         plat_sleep_until_ns(now + 100000000ull);
     }
