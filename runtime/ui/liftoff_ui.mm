@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../title.h"
+#include "../package.h"
 
 extern "C" {
 uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // runtime/nvn/vulkan/imgui_glue.cpp
@@ -258,15 +259,27 @@ static void draw_word(ImDrawList *dl, const Word &w, ImVec2 c, float h, Stage st
 float logo(ImDrawList *dl, ImVec2 c, float h) {
     static const Word w = plant("LIFTOFF", 0.33f, 0.066f, 0.062f, 0.100f);
     sprite(dl, T_DOT, c, h * 2.6f, 0, rgba(0, 0, 0, 0.30f));  // (the ground a little darker behind it)
+#if PKG_ONE_GAME && (PKG_TITLES & 0x4u)
+    // Liftoff 3: as Pikmin 3's own name is spelled, the white word and a larger 3 of red flowers after it
+    static const Word three = plant("3", 0, 0.090f, 0.066f, 0.122f);
+    float k = 1.18f, total = w.w * h + 0.60f * h + three.w * h * k;
+    float room = ImGui::GetIO().DisplaySize.x * 0.88f;  // (both on the screen: smaller where they'd run off it)
+    if (total > room) h *= room / total, total = room;
+    ImVec2 lc(c.x - total * 0.5f + w.w * h * 0.5f, c.y), tc(c.x + total * 0.5f - three.w * h * k * 0.5f, c.y + h * 0.04f);
+    draw_word(dl, w, lc, h, FLOWER, ImVec4(1, 1, 1, 1), 0.15f, 1.0f, 1);
+    draw_word(dl, three, tc, h * k, FLOWER, ImVec4(0.96f, 0.20f, 0.16f, 1), 1.05f, 0.5f, 1);
+    return total;
+#else
     draw_word(dl, w, c, h, FLOWER, ImVec4(1, 1, 1, 1), 0.15f, 1.0f, 1);
     return w.w * h;
+#endif
 }
 
 void bubble(ImDrawList *dl, ImVec2 c, float r, int title, Stage stage, float lit) {
     static const Word num[] = {plant("1", 0, 0.118f, 0.016f, 0.128f), plant("2", 0, 0.118f, 0.016f, 0.128f),
                                plant("3", 0, 0.118f, 0.016f, 0.128f)};
-    // (the number's flowers: red for 1, the title screen's purple for 2)
-    static const ImVec4 tint[] = {ImVec4(1.0f, 0.42f, 0.34f, 1), ImVec4(0.86f, 0.42f, 0.98f, 1), ImVec4(1.0f, 0.62f, 0.80f, 1)};
+    // (the number's flowers: red for 1, the title screen's purple for 2, Pikmin 3's red 3)
+    static const ImVec4 tint[] = {ImVec4(1.0f, 0.42f, 0.34f, 1), ImVec4(0.86f, 0.42f, 0.98f, 1), ImVec4(0.96f, 0.22f, 0.18f, 1)};
     float t = (float)ImGui::GetTime(), k = clamp01((float)(t - g_t0) / 0.6f);
     r *= (1 + 0.10f * lit) * (0.6f + 0.4f * k * (2 - k));
     c.y -= (4 + 3 * sinf(t * 1.7f + title * 1.9f)) * r / 100 * (0.4f + lit);
@@ -346,18 +359,24 @@ void upload() {
 
 static ImU32 season(int title, float k, float light, float a) {  // a leaf's color: k 0 - 1 picks it
     if (title == TITLE_PIKMIN1) return rgba(mix(0.16f, 0.50f, k) * light, mix(0.42f, 0.78f, k) * light, mix(0.10f, 0.22f, k) * light, a);
+    if (title == TITLE_PIKMIN3)  // (Pikmin 3's garden: fresh greens, yellow-green to deep blue-green, wet with dew)
+        return rgba(mix(0.10f, 0.62f, k * k) * light, mix(0.44f, 0.86f, k) * light, mix(0.26f, 0.20f, k) * light, a);
     static const ImVec4 c[4] = {{0.78f, 0.13f, 0.12f, 1}, {0.90f, 0.36f, 0.12f, 1}, {0.92f, 0.66f, 0.18f, 1}, {0.56f, 0.10f, 0.12f, 1}};
     const ImVec4 &v = c[(int)(k * 3.99f)];
     return rgba(v.x * light, v.y * light, v.z * light, a);
 }
 
 static void one_ground(ImDrawList *dl, ImVec2 ds, int i, float a) {
-    bool green = i == TITLE_PIKMIN1;
+    bool green = i == TITLE_PIKMIN1 || i == TITLE_PIKMIN3, pond = i == TITLE_PIKMIN3;
     float t = (float)ImGui::GetTime();
-    ImU32 soil0 = green ? rgba(0.10f, 0.12f, 0.06f, a) : rgba(0.19f, 0.11f, 0.06f, a);
-    ImU32 soil1 = green ? rgba(0.05f, 0.07f, 0.03f, a) : rgba(0.10f, 0.05f, 0.03f, a);
+    ImU32 soil0 = pond ? rgba(0.04f, 0.13f, 0.12f, a) : green ? rgba(0.10f, 0.12f, 0.06f, a) : rgba(0.19f, 0.11f, 0.06f, a);
+    ImU32 soil1 = pond ? rgba(0.02f, 0.06f, 0.06f, a) : green ? rgba(0.05f, 0.07f, 0.03f, a) : rgba(0.10f, 0.05f, 0.03f, a);
     dl->AddRectFilledMultiColor(ImVec2(0, 0), ds, soil0, soil0, soil1, soil1);
-    sprite(dl, T_DOT, ImVec2(ds.x * 0.5f, ds.y * 0.30f), ds.x * 0.42f, 0, green ? rgba(0.42f, 0.40f, 0.24f, 0.75f * a) : rgba(0.52f, 0.36f, 0.20f, 0.75f * a));
+    sprite(dl, T_DOT, ImVec2(ds.x * 0.5f, ds.y * 0.30f), ds.x * 0.42f, 0, pond ? rgba(0.30f, 0.50f, 0.42f, 0.75f * a) : green ? rgba(0.42f, 0.40f, 0.24f, 0.75f * a) : rgba(0.52f, 0.36f, 0.20f, 0.75f * a));
+    if (pond)  // (Pikmin 3's title: a still pond in the clearing, catching the light)
+        for (int k = 0; k < 3; k++)
+            sprite(dl, T_DOT, ImVec2(ds.x * (0.5f + 0.012f * sinf(t * 0.21f + k)), ds.y * (0.52f + 0.04f * k)), ds.x * (0.30f - 0.07f * k), 0,
+                   rgba(0.50f, 0.78f, 0.82f, (0.22f - 0.05f * k) * a));
     if (g_ground[i].id) {  // cover the window with the lit part of the picture, drifting a little
         ImVec4 uv = k_ground[i].uv;
         float iw = (uv.z - uv.x) * g_ground[i].w, ih = (uv.w - uv.y) * g_ground[i].h, wa = ds.x / ds.y, ia = iw / ih;
@@ -411,7 +430,7 @@ void backdrop(ImDrawList *dl, ImVec2 ds, int title) {
         float period = mix(13, 22, rnd(i * 9 + 400)), ph = fmodf(f / period + rnd(i * 9 + 401), 1);
         float x = ds.x * rnd(i * 9 + 402 + (int)(f / period + rnd(i * 9 + 401)) * 77) + 60 * k * sinf(ph * 9 + i);
         float s = mix(9, 16, rnd(i * 9 + 403)) * k, turn = ph * 7 + i + 0.6f * sinf(ph * 11);
-        sprite(dl, title == TITLE_PIKMIN1 ? T_LEAF : T_MAPLE, ImVec2(x, mix(-30 * k, ds.y + 30 * k, ph)), s, turn,
+        sprite(dl, title == TITLE_PIKMIN2 ? T_MAPLE : T_LEAF, ImVec2(x, mix(-30 * k, ds.y + 30 * k, ph)), s, turn,
                season(title, rnd(i * 9 + 404), 0.95f, 0.9f));
     }
 }

@@ -20,7 +20,18 @@ endif
 # The games (runtime/title.c lists them too). GAME: the one `make`, `make gen` and the game library are for; its files
 # are in extracted/<game>/{exefs,romfs}. Pikmin 1 and 2 were built with the same SDK module: generated once for both.
 GAMES    := liftoff1 liftoff2 liftoff3
-GAME     ?= liftoff1
+# PACKAGE: which program (runtime/package.h). all (the default: a source checkout's, the three games in one - the tests
+# use it); 12 = Liftoff (Pikmin 1 and 2: liftoff.exe); 3 = Liftoff 3 (Pikmin 3 Deluxe: liftoff3.exe, a start screen of
+# its own). A package's build goes in build/pkg<PACKAGE> (its sources compiled for it).
+PACKAGE  ?= all
+PKGNUM   := $(if $(filter 12,$(PACKAGE)),12,$(if $(filter 3,$(PACKAGE)),3,0))
+PKGGAMES := $(if $(filter 12,$(PKGNUM)),liftoff1 liftoff2,$(if $(filter 3,$(PKGNUM)),liftoff3,$(GAMES)))
+EXENAME  := $(if $(filter 3,$(PKGNUM)),liftoff3,liftoff)
+PKGFILE  := $(if $(filter 3,$(PKGNUM)),Liftoff3,Liftoff)
+ifneq ($(PKGNUM),0)
+B        ?= build/pkg$(PKGNUM)
+endif
+GAME     ?= $(firstword $(PKGGAMES))
 # Pikmin 3 is 32-bit code (tools/gen32.py), its own SDK (8.2.0)
 SDKGEN   := $(if $(filter liftoff3,$(GAME)),sdk8a32,sdk14)
 GEN      ?= generated
@@ -89,7 +100,7 @@ IMGUI_OBJ := $(B)/imgui/imgui.o $(B)/imgui/imgui_draw.o $(B)/imgui/imgui_tables.
 ifeq ($(PLATFORM),macos)
 SDL      := $(or $(DEPS),/opt/homebrew/opt/sdl3)
 FFMPEG   := $(or $(DEPS),/opt/homebrew/opt/ffmpeg)
-EXE      := $(B)/liftoff
+EXE      := $(B)/$(EXENAME)
 DEPINC   := -I$(SDL)/include -I$(FFMPEG)/include
 LDFLAGS  := $(addprefix -L,$(sort $(SDL)/lib $(FFMPEG)/lib)) $(addprefix -Wl$(comma)-rpath$(comma),$(sort $(SDL)/lib $(FFMPEG)/lib)) \
             -lSDL3 -lavformat -lavcodec -lavutil -lswscale
@@ -133,7 +144,7 @@ GAMELIB  := $(B)/$(GAME)/liftoffgame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld $(EXE)
 GAMELIB_SHARED := -shared
 else ifeq ($(PLATFORM),linux)
-EXE      := $(B)/liftoff
+EXE      := $(B)/$(EXENAME)
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 ifeq ($(ARCH),x86_64)
 GENARCH  ?= -march=x86-64-v3  # as on Windows: AVX2 + FMA for the lifted FP/SIMD code (checked at startup)
@@ -152,7 +163,7 @@ GAMELIB  := $(B)/$(GAME)/liftoffgame.so
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
 GAMELIB_SHARED := -shared
 else
-EXE      := $(B)/liftoff.exe
+EXE      := $(B)/$(EXENAME).exe
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 OSFLAGS  := -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -D_CRT_RAND_S -DWIN32_LEAN_AND_MEAN -DNOMINMAX
 GENARCH  ?= -march=x86-64-v3  # AVX2 + FMA for the lifted FP/SIMD code (simd.h); x86-64-v2 at setup without them
@@ -203,8 +214,10 @@ endif
 GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
 
 RT_OBJ   := $(patsubst runtime/%.c,$(B)/rt/%.o,$(RT_SRC))
-RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Iruntime/nvn $(DEPINC) $(OSFLAGS) $(WINDOWFLAG) $(VKGLFLAG)
-CXXFLAGS := -O2 -g -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -Iruntime -Iruntime/nvn $(DEPINC) $(WINDOWFLAG) $(VKGLFLAG)
+RTFLAGS  := -O2 -g -fno-strict-aliasing -Wall -Wno-unused-function -Iruntime -Iruntime/nvn $(DEPINC) $(OSFLAGS) $(WINDOWFLAG) $(VKGLFLAG) \
+            -DLIFTOFF_PACKAGE=$(PKGNUM)
+CXXFLAGS := -O2 -g -std=c++17 -I$(IMGUI) -I$(IMGUI)/backends -Iruntime -Iruntime/nvn $(DEPINC) $(WINDOWFLAG) $(VKGLFLAG) \
+            -DLIFTOFF_PACKAGE=$(PKGNUM)
 # the build's commit and date, on the session log's first lines (runtime/log.c); "-dirty": built with changes not
 # committed. The stamp changes only when they do, so log.o is rebuilt then.
 BUILD_COMMIT := $(shell git rev-parse --short=7 HEAD 2>/dev/null)$(if $(shell git status --porcelain --untracked-files=no 2>/dev/null),-dirty)
@@ -313,11 +326,15 @@ gen: gen-sdk
 gen-sdk:
 	cd tools && ../$(PY) $(GENPY) sdk ../extracted/$(GAME)/exefs/sdk $(SDK_BASE) ../$(GEN)/$(SDKGEN) --hle ../runtime/hle/hle_symbols.txt $(GENSIMD)
 endif
-# every game's code and library (`make gen-all`, then `make games`)
+# every game's code and library (`make gen-all`, then `make games`): the package's games whose files are in
+# extracted/<game>/ - a game you don't have is left out (said so), the others built as usual
+HAVE_GAMES := $(foreach g,$(PKGGAMES),$(if $(wildcard extracted/$(g)/exefs/main),$(g)))
 gen-all:
-	$(foreach g,$(GAMES),$(MAKE) gen GAME=$(g) &&) true
+	@$(foreach g,$(filter-out $(HAVE_GAMES),$(PKGGAMES)),echo "$(g): no game files in extracted/$(g) - left out";) true
+	$(foreach g,$(HAVE_GAMES),$(MAKE) gen GAME=$(g) &&) true
 games:
-	$(foreach g,$(GAMES),$(MAKE) all GAME=$(g) &&) true
+	@$(foreach g,$(filter-out $(HAVE_GAMES),$(PKGGAMES)),echo "$(g): no game files in extracted/$(g) - left out";) true
+	$(if $(HAVE_GAMES),$(foreach g,$(HAVE_GAMES),$(MAKE) all GAME=$(g) &&) true,$(MAKE) $(EXE))
 
 gen-objs: $(GEN_OBJ)
 
@@ -361,20 +378,23 @@ dmg: app
 # addr2line -fpe build/symbols/liftoff-<version>-windows.exe 0x<0x140000000 + offset>
 # Needs: Windows 10+ x64, a Vulkan 1.1 driver or newer (runtime/nvn/vulkan/compat.c), an SSE4.2 CPU (checked at startup; GENARCH x86-64-v3, built as
 # x86-64-v2 on the player's PC without AVX2: runtime/gamebuild.c gamebuild_x86_level).
-DIST     := build/dist/Liftoff
-WIN_B    := build/win-release
+# One package a time: make dist PACKAGE=12 (Liftoff, Pikmin 1 and 2) / PACKAGE=3 (Liftoff 3) - its folder, exe and zip
+# named for it (Liftoff-<version>-windows.zip, Liftoff3-<version>-windows.zip: the in-game update picks its own by name)
+DIST     := build/dist/$(PKGFILE)
+WIN_B    := build/win-release$(if $(filter-out 0,$(PKGNUM)),-pkg$(PKGNUM))
 deps-windows:
 	tools/build_deps_windows.sh
 dist:
+	@[ "$(PKGNUM)" != 0 ] || { echo "make dist PACKAGE=12 (Liftoff: Pikmin 1 and 2) or PACKAGE=3 (Liftoff 3: Pikmin 3 Deluxe)"; exit 1; }
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
 	@[ -d build/helper/liftoffgen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
 	@[ -f build/ffx/amd_fidelityfx_upscaler_vk.dll ] || { echo "tools/fetch_ffx.sh first (AMD FSR 3 / 4)"; exit 1; }
-	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 $(WIN_B)/liftoff.exe
-	! nm $(WIN_B)/liftoff.exe | grep ' f_70' >/dev/null  # (no game code inside)
-	rm -rf build/dist && mkdir -p "$(DIST)/gamelib-src"
-	strip -s -o "$(DIST)/liftoff.exe" $(WIN_B)/liftoff.exe  # (no debug info or symbols: see above)
-	mkdir -p build/symbols && cp $(WIN_B)/liftoff.exe build/symbols/liftoff-$(VERSION)-windows.exe
+	$(MAKE) B=$(WIN_B) DEPS=$(CURDIR)/build/deps-win RELEASE=1 PACKAGE=$(PACKAGE) $(WIN_B)/$(EXENAME).exe
+	! nm $(WIN_B)/$(EXENAME).exe | grep ' f_70' >/dev/null  # (no game code inside)
+	rm -rf "$(DIST)" && mkdir -p "$(DIST)/gamelib-src"
+	strip -s -o "$(DIST)/$(EXENAME).exe" $(WIN_B)/$(EXENAME).exe  # (no debug info or symbols: see above)
+	mkdir -p build/symbols && cp $(WIN_B)/$(EXENAME).exe build/symbols/$(EXENAME)-$(VERSION)-windows.exe
 	cp $(WIN_B)/liftoff.dll.a "$(DIST)/"
 	tools/zig_slim.sh $(strip $(filter-out -Iruntime,$(GENFLAGS)))  # (zig with its runtime built ahead of time)
 	cp -R build/helper/liftoffgen "$(DIST)/"
@@ -386,12 +406,12 @@ dist:
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
 	cp build/ffx/amd_fidelityfx_loader_vk.dll build/ffx/amd_fidelityfx_upscaler_vk.dll build/ffx/AMD-FSR-LICENSE.md "$(DIST)/"  # (FSR 3 / 4)
-	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/liftoff.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
+	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/$(EXENAME).exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
 	    xargs -I{} cp -u {} "$(DIST)/"
 	! ls "$(DIST)" | grep -iE 'x264|x265|xvid|postproc'  # (no GPL codec libraries in the release)
-	cd build/dist && if command -v zip >/dev/null; then zip -qr "Liftoff-$(VERSION)-windows.zip" "Liftoff"; \
-	    else /c/Windows/System32/tar.exe -a -cf "Liftoff-$(VERSION)-windows.zip" "Liftoff"; fi
-	@echo "build/dist/Liftoff-$(VERSION)-windows.zip"
+	cd build/dist && rm -f "$(PKGFILE)-$(VERSION)-windows.zip" && if command -v zip >/dev/null; then zip -qr "$(PKGFILE)-$(VERSION)-windows.zip" "$(PKGFILE)"; \
+	    else /c/Windows/System32/tar.exe -a -cf "$(PKGFILE)-$(VERSION)-windows.zip" "$(PKGFILE)"; fi
+	@echo "build/dist/$(PKGFILE)-$(VERSION)-windows.zip"
 
 # The generator's helper is frozen by PyInstaller in its own venv (build/gen-venv). PyInstaller only builds for the
 # OS it runs on. Windows: a python.org CPython 3.12, e.g. make gen-helper GEN_PY="py -3.12".
@@ -419,11 +439,12 @@ build/gen-venv/.ok:
 
 # Linux: build/dist/Liftoff-<version>-linux-<arch>.AppImage, built in Ubuntu 22.04 containers (podman) with SDL3, LGPL
 # FFmpeg, shaderc and the game code generator helper inside; the Vulkan loader and GPU drivers are the system's.
-# `make appimage` (ARCH: this machine's, or aarch64 cross-compiled), `make appimages` both. See docs/linux.md.
+# `make appimage` (ARCH: this machine's, or aarch64 cross-compiled; PACKAGE=12 or 3), `make appimages` both. See docs/linux.md.
+APPIMAGE_PKG := $(if $(filter 0,$(PKGNUM)),12,$(PKGNUM))  # (PACKAGE=12 by default; PACKAGE=3: Liftoff 3)
 appimage:
-	tools/linux/appimage.sh $(ARCH)
+	PACKAGE=$(APPIMAGE_PKG) tools/linux/appimage.sh $(ARCH)
 appimages:
-	tools/linux/appimage.sh x86_64
-	tools/linux/appimage.sh aarch64
+	PACKAGE=$(APPIMAGE_PKG) tools/linux/appimage.sh x86_64
+	PACKAGE=$(APPIMAGE_PKG) tools/linux/appimage.sh aarch64
 
 .PHONY: dmg all games gen-sdk gen-all gen gen-helper gen-objs runtime-objs deps deps-windows app dist appimage appimages

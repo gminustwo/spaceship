@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include <SDL3/SDL.h>
+#include "../package.h"
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <ftw.h>
@@ -78,7 +79,7 @@ void plat_fatal_notice(void) {
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Liftoff", text, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, PKG_NAME, text, NULL);
 }
 
 // ---- process

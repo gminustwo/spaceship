@@ -15,7 +15,14 @@ P=$L/deps
 B=$L/game
 APPDIR=$L/AppDir
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-OUT="build/dist/Liftoff-$VERSION-linux-$ARCH.AppImage"
+# PACKAGE (runtime/package.h): 12 = Liftoff (Pikmin 1 and 2), 3 = Liftoff 3 (Pikmin 3 Deluxe)
+PACKAGE=${PACKAGE:-12}
+case $PACKAGE in 12) EXE=liftoff PKGFILE=Liftoff NAME="Liftoff" WHAT="Pikmin 1 and 2" ;;
+    3) EXE=liftoff3 PKGFILE=Liftoff3 NAME="Liftoff 3" WHAT="Pikmin 3 Deluxe" ;;
+    *) echo "PACKAGE must be 12 or 3"; exit 1 ;; esac
+B=$L/game-pkg$PACKAGE
+APPDIR=$L/AppDir-pkg$PACKAGE
+OUT="build/dist/$PKGFILE-$VERSION-linux-$ARCH.AppImage"
 JOBS=${JOBS:-$(nproc)}  # (JOBS=<n>: fewer - a desktop that crashes under a full all-core load)
 
 tools/linux/build_deps.sh "$ARCH"
@@ -30,14 +37,14 @@ else
 fi
 
 # the app alone (the game code is built on the player's machine)
-make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/liftoff"
-if nm "$B/liftoff" | grep ' f_70' >/dev/null; then echo "$B/liftoff has game code linked in"; exit 1; fi
+make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared PACKAGE="$PACKAGE" "${MAKEARGS[@]}" "$B/$EXE"
+if nm "$B/$EXE" | grep ' f_70' >/dev/null; then echo "$B/$EXE has game code linked in"; exit 1; fi
 ZIG_TARGET=$ARCH-linux tools/fetch_zig.sh
 
 # ---- AppDir
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
-cp "$B/liftoff" "$APPDIR/usr/bin/"
-llvm-strip --strip-debug "$APPDIR/usr/bin/liftoff"  # (symbols stay: crash backtraces name functions)
+cp "$B/$EXE" "$APPDIR/usr/bin/"
+llvm-strip --strip-debug "$APPDIR/usr/bin/$EXE"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon_1024.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
@@ -47,15 +54,16 @@ cp -R "$L/helper/liftoffgen" build/zig "$APPDIR/usr/bin/"
 mkdir "$APPDIR/usr/bin/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt runtime/cpu32.h \
    "$APPDIR/usr/bin/gamelib-src/"
-cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
+sed "s|/usr/bin/liftoff\"|/usr/bin/$EXE\"|" tools/linux/AppRun > "$APPDIR/AppRun" && chmod +x "$APPDIR/AppRun"
 cp recomplauncher.json "$APPDIR/recomplauncher.json"  # (the launcher reads it from the image)
-cp tools/linux/liftoff.desktop "$APPDIR/"
-cp docs/icon/icon_1024.png "$APPDIR/liftoff.png" && ln -sf liftoff.png "$APPDIR/.DirIcon"
+sed -e "s|^Name=.*|Name=$NAME|" -e "s|^Comment=.*|Comment=$WHAT, recompiled (bring your own game files)|" \
+    -e "s|^Exec=.*|Exec=$EXE|" -e "s|^Icon=.*|Icon=$EXE|" tools/linux/liftoff.desktop > "$APPDIR/$EXE.desktop"
+cp docs/icon/icon_1024.png "$APPDIR/$EXE.png" && ln -sf "$EXE.png" "$APPDIR/.DirIcon"
 
 # libraries: what liftoff needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 SYSTEM_LIBS='^(libc|libm|libdl|libpthread|librt|libresolv|libstdc\+\+|libgcc_s|libvulkan)\.so|^ld-linux'
-todo=("$APPDIR/usr/bin/liftoff")
+todo=("$APPDIR/usr/bin/$EXE")
 while [ ${#todo[@]} -gt 0 ]; do
     f=${todo[0]}; todo=("${todo[@]:1}")
     for n in $(needed "$f"); do
@@ -69,7 +77,7 @@ while [ ${#todo[@]} -gt 0 ]; do
         fi
     done
 done
-patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/liftoff"
+patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/$EXE"
 if ls "$APPDIR/usr/lib" | grep -iE 'x264|x265|xvid|postproc|vulkan'; then  # (no GPL codecs, no Vulkan loader)
     echo "package: library that must not ship"; exit 1
 fi

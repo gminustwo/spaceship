@@ -1,6 +1,8 @@
 // The games this program runs (runtime/title.h).
 #include "title.h"
 
+#include "package.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,22 +23,28 @@ const Title k_titles[TITLE_COUNT] = {
 static int g_index = -1;
 static bool g_given;
 
+bool title_in_package(int index) { return index >= 0 && index < TITLE_COUNT && (PKG_TITLES >> index & 1); }
+int title_first(void) {
+    for (int i = 0; i < TITLE_COUNT; i++) if (title_in_package(i)) return i;
+    return TITLE_PIKMIN1;
+}
+
 int title_find(const char *key) {
     for (int i = 0; key && i < TITLE_COUNT; i++)
-        if (!strcmp(k_titles[i].key, key)) return i;
+        if (!strcmp(k_titles[i].key, key)) return title_in_package(i) ? i : -1;
     return -1;
 }
 
 int title_index(void) {
     if (g_index < 0) {
         int e = title_find(getenv("LARECOMP_TITLE"));
-        g_index = e >= 0 ? e : TITLE_PIKMIN1;
+        g_index = e >= 0 ? e : title_first();
     }
     return g_index;
 }
 
 const Title *title_now(void) { return &k_titles[title_index()]; }
-void title_set(int index) { if (index >= 0 && index < TITLE_COUNT) g_index = index, g_given = true; }
+void title_set(int index) { if (title_in_package(index)) g_index = index, g_given = true; }
 bool title_given(void) { return g_given || title_find(getenv("LARECOMP_TITLE")) >= 0; }
 
 const char *title_root(int index) {

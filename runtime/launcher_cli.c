@@ -1,4 +1,5 @@
 #include "title.h"
+#include "package.h"
 #include "launcher_cli.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +42,14 @@ int app_cli_parse(int argc, char **argv, AppLaunchOptions *o) {
         else if (!strcmp(a, "--help") || !strcmp(a, "-h")) o->help = true;
         else if (!strncmp(a, "--title=", 8)) {  // (which game: runtime/title.c)
             int t = title_find(a + 8);
-            if (t < 0) { fprintf(stderr, "No such game: %s. See --help.\n", a + 8); return 2; }
+            if (t < 0) {
+                int other = -1;  // (one of Liftoff's games, in its other program: runtime/package.h)
+                for (int k = 0; k < TITLE_COUNT; k++) if (!strcmp(k_titles[k].key, a + 8)) other = k;
+                if (other >= 0) fprintf(stderr, "%s (%s) isn't in %s: it's in %s.\n", k_titles[other].port, k_titles[other].name,
+                                        PKG_NAME, other == TITLE_PIKMIN3 ? "Liftoff 3" : "Liftoff");
+                else fprintf(stderr, "No such game: %s. See --help.\n", a + 8);
+                return 2;
+            }
             title_set(t);
         }
         else {

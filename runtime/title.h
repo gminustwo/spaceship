@@ -27,7 +27,9 @@ const Title *title_now(void);          // the game picked (Pikmin 1 until someth
 int title_index(void);                 // ... as TITLE_*
 void title_set(int index);             // before boot (the start screen, --title, LARECOMP_TITLE)
 bool title_given(void);                // one was asked for (--title, LARECOMP_TITLE), or picked already
-int title_find(const char *key);       // "liftoff1" -> TITLE_PIKMIN1; -1: no such game
+int title_find(const char *key);       // "liftoff1" -> TITLE_PIKMIN1; -1: no such game (in this package)
+bool title_in_package(int index);      // this build runs it (runtime/package.h: Liftoff = 1 and 2, Liftoff 3 = 3)
+int title_first(void);                 // the package's first game
 const char *title_root(int index);     // "extracted/<key>" (relative to the data root)
 #ifdef __cplusplus
 }
