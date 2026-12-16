@@ -575,6 +575,15 @@ static void tab_display(void) {
                        "- at 60 a sixtieth of a second later than at 30, at 90, 120 and 144 a thirtieth.", false))
             g_settings.frame_rate = fps[i];
     }
+    {   // (runtime/nvn/vulkan/exec.c vk_present_draw: present_gamma.frag / present_hdr.frag)
+        float g = g_settings.gamma;
+        if (opt_slider("Gamma", &g, GAMMA_MIN, GAMMA_MAX, 0.05f, 1.0f, "%.2f",
+                       "Brightens or darkens the game's midtones. Above 1.00, dark places and shadows are easier to see; "
+                       "below it, they get deeper. Black stays black and white stays white, and 1.00 is the game's own "
+                       "picture.\n\nApplies at once, to the game's picture only (not to this menu). With HDR on, it changes "
+                       "everything up to paper white and leaves the highlights above it as they are."))
+            g_settings.gamma = g;
+    }
     // (runtime/nvn/vulkan/device.c present_mode; the swapchain is remade on a change)
     {   // (runtime/hle/gvk_world.c, present_hdr.frag; runtime/nvn/vulkan/hdr.c)
                           // isn't patched yet, so HDR would show the ordinary picture)

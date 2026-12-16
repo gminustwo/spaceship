@@ -1450,8 +1450,10 @@ static void begin_pass(void) {
         uint32_t lv = st.rt.has_cview[i] && (st.rt.cview[i].setmask & 1) ? st.rt.cview[i].base_level : 0;
         uint32_t ew = level_extent(b->width, lv), eh = level_extent(b->height, lv);
         if (g_debug_frame)
-            LOG("[pass] color%d %p @%llx %ux%u f%#x: image %ux%u lv %u -> %ux%u, %s\n", i, (void *)t,
-                (unsigned long long)t->addr, t->width, t->height, t->format, b->width, b->height, lv, ew, eh, ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? "CLEAR" : "load");
+            LOG("[pass] color%d %p @%llx %ux%u f%#x: image %ux%u lv %u -> %ux%u, %s; %u layers, view %s set %#x layers %u+%u\n", i, (void *)t,
+                (unsigned long long)t->addr, t->width, t->height, t->format, b->width, b->height, lv, ew, eh, ca[i].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ? "CLEAR" : "load",
+                b->layers, st.rt.has_cview[i] ? "yes" : "no", st.rt.has_cview[i] ? st.rt.cview[i].setmask : 0,
+                st.rt.has_cview[i] ? st.rt.cview[i].min_layer : 0, st.rt.has_cview[i] ? st.rt.cview[i].num_layers : 0);
         if (!w) { renderer_texture_scale(t, &pass_sx, &pass_sy); w = ew; }
         if (ew < minw) minw = ew;
         if (eh < minh) minh = eh;
@@ -6597,6 +6599,7 @@ static uint32_t vertex_limit(const PipeKey *k, uint32_t mode, uint32_t first, ui
 }
 
 static void draw_(CmdRec *r, bool indexed);
+static void pixel_after_draw(void);  // (debug, LARECOMP_DEBUG_PIXEL)
 typedef struct { uint64_t tex; NvnTextureView view; uint8_t has_view; int32_t region[6]; } TexRefRec;
 static void copy_texture(const TexRefRec *src, const TexRefRec *dst, uint64_t flags);
 
@@ -7396,6 +7399,7 @@ static void draw_(CmdRec *r, bool indexed) {
     crash_at.busy = 0;
     stat_draws++;
     cum_draws++;
+    pixel_after_draw();
     if (g_gpuprof_frame && gp_n) {
         if (!gp_draws[gp_n - 1]) {  // first draw of the row: its fragment shader hash
             size_t l = strlen(gp_label[gp_n - 1]);
@@ -7403,6 +7407,64 @@ static void draw_(CmdRec *r, bool indexed) {
         }
         gp_draws[gp_n - 1]++;
     }
+}
+
+// (debug) LARECOMP_DEBUG_PIXEL=<x>,<y> with LARECOMP_DEBUG_FRAME: in that frame, after each draw whose first colour
+// target covers x, y (the target's own texels, before its scale), that texel read back - the draws that change it,
+// with their fragment shaders, in the log ([pixel] lines). Slow (a wait for the GPU a draw): one frame only.
+static float px_f11(uint32_t v, int mbits) {  // (an unsigned small float: 5-bit exponent, mbits mantissa)
+    uint32_t e = (v >> mbits) & 31u, m = v & ((1u << mbits) - 1u);
+    if (!e) return ldexpf((float)m, -14 - mbits);
+    if (e == 31) return INFINITY;
+    return ldexpf(1.0f + (float)m / (float)(1u << mbits), (int)e - 15);
+}
+static void pixel_after_draw(void) {
+    static int px = -2, py;
+    if (px == -2) {
+        const char *e = getenv("LARECOMP_DEBUG_PIXEL");
+        px = e ? atoi(e) : -1, py = e && strchr(e, ',') ? atoi(strchr(e, ',') + 1) : 0;
+    }
+    if (px < 0 || !g_debug_frame || !st.rt.ncolor || !st.rt.color[0] || !st.rt.color[0]->backend) return;
+    NvnTexture *t = st.rt.color[0];
+    TexBackend *b = t->backend;
+    if (px >= (int)t->width || py >= (int)t->height || !b->image) return;
+    uint32_t x = (uint32_t)(px * b->sx), y = (uint32_t)(py * b->sy);
+    if (x >= b->width || y >= b->height) return;
+    NvnTexture *keep = pass_color0;
+    pass_color0 = NULL;  // (no pass picture for this break)
+    vk_end_pass();
+    pass_color0 = keep;
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);
+    VkSpan out = vk_readback(16);
+    VkBufferImageCopy c = {.bufferOffset = out.off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                           .imageOffset = {(int32_t)x, (int32_t)y, 0}, .imageExtent = {1, 1, 1}};
+    vkCmdCopyImageToBuffer(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &c);
+    renderer_flush();
+    vk_wait_seq(submit_seq);
+    uint8_t v[16];
+    memcpy(v, out.ptr, 16);
+    static NvnTexture *last_t;
+    static uint8_t last[16];
+    static int n;
+    n++;
+    if (last_t == t && !memcmp(last, v, 8)) return;
+    char val[128];
+    uint32_t w;
+    memcpy(&w, v, 4);
+    if (b->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+        snprintf(val, sizeof val, "%.4f %.4f %.4f", px_f11(w & 0x7FF, 6), px_f11((w >> 11) & 0x7FF, 6), px_f11(w >> 22, 5));
+    else if (b->format == VK_FORMAT_R16G16B16A16_SFLOAT) {
+        uint16_t h[4];
+        memcpy(h, v, 8);
+        float f[4];
+        for (int i = 0; i < 4; i++) f[i] = (h[i] >> 15 ? -1.0f : 1.0f) * px_f11(h[i] & 0x7FFF, 10);
+        snprintf(val, sizeof val, "%.4f %.4f %.4f %.4f", f[0], f[1], f[2], f[3]);
+    } else snprintf(val, sizeof val, "bytes %02x %02x %02x %02x", v[0], v[1], v[2], v[3]);
+    LOG("[pixel] draw %d (%ux%u f%#x %p): %s, fs %016llx (code %llx)\n", n, t->width, t->height, t->format, (void *)t, val,
+        (unsigned long long)g_cur_fs_hash, (unsigned long long)g_cur_fs_addr);
+    last_t = t;
+    memcpy(last, v, 16);
 }
 
 // (debug) a GPU-written 3D texture's texels, raw (LARECOMP_DUMP_3D in a debug frame)
@@ -7735,6 +7797,7 @@ static void copy_buffer_to_texture(uint64_t src, const TexRefRec *dst) {
 
 static void copy_texture_to_buffer(const TexRefRec *src, uint64_t dst) {
     NvnTexture *t = (NvnTexture *)(uintptr_t)src->tex;
+    if (ct_on()) LOG("[ct] to buffer %p %ux%u f%#x -> %llx\n", (void *)t, t ? t->width : 0, t ? t->height : 0, t ? t->format : 0, (unsigned long long)dst);
     if (!t || !dst || dst < HEAP_BASE) return;
     t = alias_read(t);
     vk_end_pass();
@@ -7929,9 +7992,10 @@ static VkPipeline present_pipeline_fs(VkFormat fmt, const char *fs) {
         VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
         VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b};
         VK_CHECK(vkCreateDescriptorSetLayout(g_vk.dev, &li, NULL, &present_set_layout));
-        VkPushConstantRange r = {VK_SHADER_STAGE_VERTEX_BIT, 0, 32};
+        // (vertex: placement, present.vert; fragment: present_gamma.frag's gamma)
+        VkPushConstantRange r[2] = {{VK_SHADER_STAGE_VERTEX_BIT, 0, 32}, {VK_SHADER_STAGE_FRAGMENT_BIT, 32, 16}};
         VkPipelineLayoutCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
-                                         .pSetLayouts = &present_set_layout, .pushConstantRangeCount = 1, .pPushConstantRanges = &r};
+                                         .pSetLayouts = &present_set_layout, .pushConstantRangeCount = 2, .pPushConstantRanges = r};
         VK_CHECK(vkCreatePipelineLayout(g_vk.dev, &ci, NULL, &present_layout));
     }
     VkPipelineShaderStageCreateInfo stages[2] = {
@@ -8514,7 +8578,8 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
         float pc[16];
         memcpy(pc, pv, 32);
         pc[8] = pq ? 2.0f : tex_linear(b) ? 0.0f : 1.0f, pc[9] = vk_hdr_ui_nits(), pc[10] = lin_sdr;
-        pc[11] = pc[12] = pc[13] = pc[14] = pc[15] = 0;
+        pc[11] = pc[12] = pc[13] = pc[14] = 0;
+        pc[15] = g_settings.gamma;  // (Video tab "Gamma")
         VkImageView world = src;
         if (b->world && !lin_sdr) {
             static const VkComponentMapping id = {0};
@@ -8529,7 +8594,9 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
         vkCmdSetViewport(cb, 0, 1, &full);
         return;
     }
-    VkPipeline p = present_pipeline(g_vk.sc_format);
+    // (the Video tab's Gamma: present_gamma.frag when it isn't 1)
+    const bool gamma = fabsf(g_settings.gamma - 1.0f) > 0.001f && g_settings.gamma > 0;
+    VkPipeline p = gamma ? present_pipeline_fs(g_vk.sc_format, "present_gamma.frag") : present_pipeline(g_vk.sc_format);
     VkDescriptorSet ds = vk_alloc_set(present_set_layout);
     VkDescriptorImageInfo ii = {vk_default_sampler(true), src, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
@@ -8540,6 +8607,10 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
     VkViewport vp = {vx, vy, vw, vh, 0, 1};
     vkCmdSetViewport(cb, 0, 1, &vp);
     vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 32, pv);
+    if (gamma) {
+        const float g[4] = {1.0f / g_settings.gamma, 0, 0, 0};
+        vkCmdPushConstants(cb, present_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 32, 16, g);
+    }
     vkCmdDraw(cb, 3, 1, 0, 0);
     VkViewport full = {0, 0, (float)g_vk.sc_extent.width, (float)g_vk.sc_extent.height, 0, 1};
     vkCmdSetViewport(cb, 0, 1, &full);

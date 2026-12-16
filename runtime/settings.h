@@ -66,6 +66,8 @@ enum { SUIT_COLOR_RED = 0, SUIT_COLOR_BLUE = 10, SUIT_COLOR_WHITE = 15 };
 #define DEADZONE_MAX 0.30f  // (a stick's dead zone, 0..this: Controls tab)
 #define STRAIGHT_MAX 20     // (the left stick's straight-ahead snap, degrees: Controls tab)
 #define RUMBLE_STRENGTH_MAX 2.0f  // (rumble strength, 0..this = 200%: Audio tab)
+#define GAMMA_MIN 0.5f      // (Video tab "Gamma": the game picture's midtones, out = in ^ (1 / gamma))
+#define GAMMA_MAX 2.0f
 #define MOUSE_SENS_MIN 0.1f  // (mouse aim sensitivity range: Controls tab)
 #define MOUSE_SENS_MAX 10.0f
 #define KEY_EASE_MAX 0.5f  // (keyboard only: the turning keys' ease-in, seconds: Controls tab)
@@ -136,6 +138,8 @@ typedef struct {
     int hdr_paper;       // HDR: paper white - the menus, the HUD, a white wall in daylight - nits (HDR_PAPER_MIN..MAX)
     int hdr_wide;        // HDR: Wide color, percent (0..HDR_WIDE_MAX; 0 = the game's colors): the scene's colors pushed
                          // past BT.709, up to BT.2020 (runtime/nvn/vulkan/hdr.c pr_widen)
+    float gamma;         // Video: the game picture's gamma (GAMMA_MIN..MAX; 1 = the game's own, more = brighter midtones;
+                         // black and white stay): exec.c vk_present_draw
     int hdr_hud;         // HDR: HUD brightness, percent of paper white (HDR_HUD_MIN..MAX; 100 = paper white): the HUD,
                          // visor and menus next to the world, which keeps its brightness (hdr.c vk_hdr_ui_nits, #92)
     int fov;             // first-person vertical field of view in degrees, FOV_MIN..FOV_MAX (55: the game's): game.c

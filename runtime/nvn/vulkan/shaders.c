@@ -364,6 +364,17 @@ static const char *builtin_src(const char *name, int *stage) {
                "layout(location = 0) out vec4 o;\n"
                "void main() { o = vec4(texture(t, uv).rgb, 1.0); }\n";
     }
+    // As present.frag, with the Video tab's Gamma (g.x: 1 / gamma) on the picture's bytes (sRGB-encoded: in linear light
+    // the same power, out = in ^ (1 / gamma)) - black and white stay, the midtones go brighter or darker
+    if (!strcmp(name, "present_gamma.frag")) {
+        *stage = STAGE_FRAGMENT;
+        return "#version 450\n"
+               "layout(set = 0, binding = 0) uniform sampler2D t;\n"
+               "layout(push_constant) uniform P { layout(offset = 32) vec4 g; } pc;\n"
+               "layout(location = 0) in vec2 uv;\n"
+               "layout(location = 0) out vec4 o;\n"
+               "void main() { o = vec4(pow(clamp(texture(t, uv).rgb, 0.0, 1.0), vec3(pc.g.x)), 1.0); }\n";
+    }
     if (!strcmp(name, "copy.frag")) {  // (as present.frag, alpha too: texture mods' dumps, exec.c save_texture)
         *stage = STAGE_FRAGMENT;
         return "#version 450\n"
@@ -717,7 +728,8 @@ static const char *builtin_src(const char *name, int *stage) {
     }
     // The game's image into the frame's composite (linear, 1.0 = the HUD's white), with present.vert. m.x: what its
     // texels are - 0 linear, 1 sRGB-encoded bytes, 2 PQ (hdr_encode, SMAA / FSR); m.y: the HUD's white, nits; m.z: 1 =
-    // into an SDR window image instead, sRGB-encoded (a frame of linear texels that goes out as SDR after all).
+    // into an SDR window image instead, sRGB-encoded (a frame of linear texels that goes out as SDR after all); n.w: the
+    // Video tab's Gamma (0 or 1: none), on what's between black and the HUD's white - above it the highlights stay.
     // Kept inside BT.2020, so Wide color's colors (hdr.c) stay as they are: linear BT.709 with a channel below 0.
     if (!strcmp(name, "present_hdr.frag")) {
         *stage = STAGE_FRAGMENT;
@@ -743,6 +755,10 @@ static const char *builtin_src(const char *name, int *stage) {
                "    float hi = smoothstep(0.5, 1.0, l);\n"
                "    float out_of = clamp((l - around) * 1.8, 0.0, 1.0);\n"
                "    c *= mix(1.0, pc.n.z * (1.0 + (pc.n.y - 1.0) * hi * hi * (0.12 + 0.88 * out_of * out_of)), same);\n"
+               "  }\n"
+               "  if (pc.n.w > 0.0 && pc.n.w != 1.0) {\n"
+               "    vec3 in_sdr = step(vec3(0.0), c) * step(c, vec3(1.0));\n"
+               "    c = mix(c, pow(clamp(c, 0.0, 1.0), vec3(1.0 / pc.n.w)), in_sdr);\n"
                "  }\n"
                "  c = from2020 * max(to2020 * c, 0.0);\n"
                "  if (pc.m.z > 0.5) { c = clamp(c, 0.0, 1.0); c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c)); }\n"
