@@ -422,6 +422,7 @@ static void create_device(void) {
     // gl_Layer from vertex shaders (exec.c: passthrough geometry shaders that only pick the layer)
     g_vk.output_layer = v12 ? have12.shaderOutputLayer && have12.shaderOutputViewportIndex : x_layer;
     g_vk.tex_nonuniform = v12 ? have12.shaderSampledImageArrayNonUniformIndexing : x_di && h_di.shaderSampledImageArrayNonUniformIndexing;
+    g_vk.ubo_nonuniform = v12 ? have12.shaderUniformBufferArrayNonUniformIndexing : x_di && h_di.shaderUniformBufferArrayNonUniformIndexing;
     // what compat.c does another way where it's missing (vk.h)
     g_vk.dyn_rendering = v13 ? !COMPAT_OFF("rendering") : x_dr && h_dr.dynamicRendering;
 #ifdef _WIN32
@@ -456,7 +457,7 @@ static void create_device(void) {
         ext[n_ext++] = VK_EXT_EXTENDED_DYNAMIC_STATE_2_EXTENSION_NAME;
     }
     if (!v12 && g_vk.timeline_sem) ext[n_ext++] = VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME;
-    if (!v12 && g_vk.tex_nonuniform) ext[n_ext++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
+    if (!v12 && (g_vk.tex_nonuniform || g_vk.ubo_nonuniform)) ext[n_ext++] = VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME;
     if (!v12 && g_vk.output_layer) ext[n_ext++] = VK_EXT_SHADER_VIEWPORT_INDEX_LAYER_EXTENSION_NAME;
     if (!v12 && g_vk.mirror_clamp) ext[n_ext++] = VK_KHR_SAMPLER_MIRROR_CLAMP_TO_EDGE_EXTENSION_NAME;
     VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT div = {
@@ -500,6 +501,7 @@ static void create_device(void) {
                                             .scalarBlockLayout = VK_TRUE, .shaderOutputLayer = g_vk.output_layer,
                                             .shaderOutputViewportIndex = g_vk.output_layer,
                                             .shaderSampledImageArrayNonUniformIndexing = g_vk.tex_nonuniform,
+                                            .shaderUniformBufferArrayNonUniformIndexing = g_vk.ubo_nonuniform,
                                             .bufferDeviceAddress = dlss_exts && have12.bufferDeviceAddress, .pNext = &f13};
     VkPhysicalDeviceVulkan11Features f11 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
                                             .storageBuffer16BitAccess = VK_TRUE, .pNext = &f12};
@@ -524,7 +526,8 @@ static void create_device(void) {
     VkPhysicalDeviceTimelineSemaphoreFeatures r_tl = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES,
                                                       .timelineSemaphore = VK_TRUE};
     VkPhysicalDeviceDescriptorIndexingFeatures r_di = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES,
-                                                       .shaderSampledImageArrayNonUniformIndexing = VK_TRUE};
+                                                       .shaderSampledImageArrayNonUniformIndexing = g_vk.tex_nonuniform,
+                                                       .shaderUniformBufferArrayNonUniformIndexing = g_vk.ubo_nonuniform};
     VkPhysicalDevice16BitStorageFeatures r_16 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES,
                                                  .storageBuffer16BitAccess = h_16.storageBuffer16BitAccess};
     VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures r_dm = {
@@ -548,7 +551,7 @@ static void create_device(void) {
             f12.pNext = head;
         } else {
             if (g_vk.timeline_sem) PUSH(r_tl);
-            if (g_vk.tex_nonuniform) PUSH(r_di);
+            if (g_vk.tex_nonuniform || g_vk.ubo_nonuniform) PUSH(r_di);
             PUSH(r_16);
             base = head;
         }
