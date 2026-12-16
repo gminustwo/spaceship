@@ -1335,6 +1335,9 @@ static void quick_exit_handler(void) {
     if (trace < 0) trace = getenv("LARECOMP_VK_TRACE") != NULL;
     if (trace) LOG("[vk] exit: waiting for the GPU\n");
     if (g_vk.dev) {
+        // the queue kept from here to the end: the game's render thread stops at its next submit instead of submitting
+        // while this waits (or while the driver goes, rt_exit_now). (A second at most: this thread may hold it already.)
+        for (int i = 0; i < 1000 && pthread_mutex_trylock(&g_queue_lock); i++) SDL_Delay(1);
         vkDeviceWaitIdle(g_vk.dev);
         if (trace) LOG("[vk] exit: saving the pipeline cache\n");
         vk_pipeline_cache_save();
@@ -1347,6 +1350,12 @@ static void quick_exit_handler(void) {
     fflush(stderr);
     plat_terminate();
 }
+
+// The game quitting (its window closed, or the game ending itself): end here, not with exit(). exit() first runs the
+// at-exit handlers registered after the one above, newest first: on Linux the libraries loaded since (the Vulkan
+// driver, Steam's and gamescope's layers) tore themselves down while the game's render thread still submitted to the
+// GPU - a crash at every close on the Steam Deck (signal 11 in vkQueueSubmit, after "window closed").
+_Noreturn void rt_exit_now(void) { quick_exit_handler(); __builtin_unreachable(); }
 
 #ifdef VKGL
 // Video > Graphics API (or LARECOMP_RENDERER=vulkan|opengl): Vulkan where the system has a loader and a Vulkan 1.1 GPU
@@ -1536,7 +1545,7 @@ int ui_run(void) {
         if (got) do {
             if (e.type == SDL_EVENT_QUIT) {
                 LOG("window closed\n");
-                exit(0);
+                rt_exit_now();
             }
             vk_log_window_event(&e, false);
             extern bool input_user_blocked(const SDL_Event *e);
