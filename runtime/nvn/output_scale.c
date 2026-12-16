@@ -72,24 +72,27 @@ void output_scale(double dw, double dh, double bw, double bh, bool reshape_allow
     if (forced < 0) forced = getenv("LARECOMP_SCALE") ? atof(getenv("LARECOMP_SCALE")) : 0;
     if (wide_test < 0) wide_test = getenv("LARECOMP_WIDE_TEST") ? atof(getenv("LARECOMP_WIDE_TEST")) : 0;
     double shape = wide_test > 0 ? wide_test : (dw / dh) / (bw / bh);
-    // (wider only: a taller window would narrow the game's view - its vertical field of view stays - so it keeps
-    // the game's shape, with bars)
-    bool reshape = reshape_allowed && shape > 1.005;
+    // Wider: the game's view goes out to the sides (shape > 1). Taller, as a Steam Deck's 16:10 (shape < 1): the view
+    // goes further up and down, as wide as before - the games' cameras are told (runtime/hle/gvk_wide.c, p3wide.c,
+    // which read the shape), their 2D kept in a 16:9 band across the middle. (game_tall_ok: a game whose cameras can.)
+    extern bool game_tall_ok(void);  // runtime/hle/game.c
+    bool tall = reshape_allowed && shape < 0.995 && game_tall_ok();
+    bool reshape = (reshape_allowed && shape > 1.005) || tall;
     if (!reshape) shape = 1.0;
-    // render height in units of the game's own (bh lines)
+    // render height in units of the game's own (bh lines; a taller window's in its width's terms: sy = h / shape)
     double h;
     int mode = g_settings.res_mode;
     if (forced > 0) h = forced;
-    else if (mode == RES_FIXED) h = g_settings.res_lines / bh;
+    else if (mode == RES_FIXED) h = g_settings.res_lines / bh * (tall ? shape : 1);
     else {
-        h = reshape ? dh / bh : fit;  // Match display
+        h = tall ? dw / bw : reshape ? dh / bh : fit;  // Match display
         if (mode == RES_DYNAMIC) { dyn_update(now, gpu_ms); h *= g_dyn; }
         else if (mode == RES_Q75) h *= 0.75;
         else if (mode == RES_Q25) h *= 0.25;
         else if (mode == RES_Q50) h *= 0.5;
     }
     h = fmax(h, 0.1);  // (.25x of a small window)
-    double sx = h * shape, sy = h;
+    double sx = tall ? h : h * shape, sy = tall ? h / shape : h;
     double cap = fmin(MAX_TEX / (bw * sx), MAX_TEX / (bh * sy));
     if (cap < 1.0) { sx *= cap; sy *= cap; }
     o->sx = sx; o->sy = sy; o->shape = shape;

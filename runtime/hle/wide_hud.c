@@ -84,7 +84,7 @@ static float shift(uint64_t screen, float width) {
     Side side = MIDDLE;
     for (int i = 0; i < 16; i++) if (g_screens[i].screen == screen) side = g_screens[i].side;
     if (!side || g_settings.hud == HUD_MIDDLE) return 0;
-    double shape = output_scale_shape();
+    double shape = fmax(output_scale_shape(), 1.0);  // (a taller window's HUD stays in the 16:9 band)
     if (g_settings.hud == HUD_21_9) shape = fmin(shape, 4.0 / 3);
     return (float)(side * (shape - 1) * width / 2);
 }

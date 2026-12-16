@@ -35,8 +35,8 @@ static int factor_wanted(void) {
         return k < 2 ? 2 : k > 12 ? 12 : k;
     }
     // Match display: the first size at least as large as the picture is on the screen (the whole width where it's wider
-    // than 16:9: gvk_wide.c)
-    double w = g_vk.sc_extent.width, h = g_vk.sc_extent.height, pic = widescreen_allowed() ? w : fmin(w, h * 16 / 9);
+    // than 16:9; the whole height where it's taller - a Steam Deck's 16:10, the picture stretched up and down: gvk_wide.c)
+    double w = g_vk.sc_extent.width, h = g_vk.sc_extent.height, pic = widescreen_allowed() ? fmax(w, h * 16 / 9) : fmin(w, h * 16 / 9);
     int k = pic > 0 ? (int)ceil(pic / 640 - 0.02) : 3;
     return k < 2 ? 2 : k > 8 ? 8 : k;
 }

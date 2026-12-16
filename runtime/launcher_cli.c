@@ -113,16 +113,25 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
 }
 
 void app_cli_help(void) {
-    puts("Liftoff\n"
-         "  --title=<game>       liftoff1 (Pikmin 1, the default) or liftoff2 (Pikmin 2).\n"
-         "  --prepare --game=<folder or .nup>\n"
-         "      Set up that game (v1.1.0) from its extracted exefs and romfs folders, or its .nup package,\n"
-         "      without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
-         "      liftoff-setup.log in the data folder.\n"
+    printf("%s\n", PKG_NAME);
+    bool first = true;
+    for (int k = 0; k < TITLE_COUNT; k++) {  // (this program's games: runtime/package.h)
+        if (!title_in_package(k)) continue;
+        printf("  %-20s %s %s%s\n", first ? "--title=<game>" : "", k_titles[k].key, k_titles[k].name,
+               k == title_first() ? " (the default)" : "");
+        first = false;
+    }
+    for (int k = 0; k < TITLE_COUNT; k++)
+        if (title_in_package(k))
+            printf("  %-20s %s needs version %s, with its update.\n", "", k_titles[k].name, k_titles[k].version);
+    puts("  --prepare --game=<folder or .nup>\n"
+         "      Set up that game from its extracted exefs and romfs folders, or its .nup package, without a\n"
+         "      window; exit 0 when ready. Prints progress <0..1> <message>. Details: liftoff-setup.log in the\n"
+         "      data folder.\n"
          "  --play               Start the prepared game directly.\n"
          "  --preload-shaders    Preload shaders, then play.\n"
          "  --data-root=<path>    Use this data folder for setup, settings and saves.\n"
          "  --done=<file>        With --prepare: write this file once the game is ready. With --play: remove it\n"
          "                       when the game isn't set up any more (a launcher's sign to set it up again).\n"
-         "  --help               Show this help.\n");
+         "  --help               Show this help.");
 }

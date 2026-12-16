@@ -18,6 +18,8 @@ Status (2026-12-15):
   (the HUD at the window's sides), button prompts for the controller in use, and 60, 90, 120 or 144 fps with pictures
   between the game's (its world steps 30 times a second). Cheats: stop the clock.
 - All three: *Gamma* in the Video tab brightens or darkens the game's midtones (1.00 is the game's own picture).
+- All three fill a 16:10 screen (a Steam Deck's 1280 x 800): the view as wide as on 16:9 and taller, the HUD kept in
+  shape in the middle 16:9 band. [docs/linux.md](docs/linux.md) has the Linux AppImages and the Steam Deck.
 
 The start screen has a bubble for each game: its number is spelled in flowers when it's ready to play, in buds when its
 game code needs building again, in leaves until you add your own game files.

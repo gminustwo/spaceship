@@ -168,8 +168,8 @@ bool settings_on_steam_deck(void) {
 #endif
 }
 
-// The Deck's screen is 1280 x 800: the game's 16:9 image is 1280 x 720 at Match display. Its GPU shares the memory
-// bandwidth with the CPU: Performance turns the texture filtering down and leaves SMAA off.
+// The Deck's screen is 1280 x 800, filled at Match display (runtime/nvn/output_scale.c: 16:10). Its GPU shares the
+// memory bandwidth with the CPU: Performance turns the texture filtering down and leaves SMAA off.
 void settings_steam_deck_preset(int fps) {
     bool quality = fps == 30, handheld = !quality;
     g_settings.frame_rate = quality ? 30 : 60;
