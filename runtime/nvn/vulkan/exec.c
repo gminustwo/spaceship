@@ -1120,6 +1120,7 @@ static struct {
     float poly_offset[3];
     bool depth_bounds_on;  // nvnCommandBufferSetDepthBounds: the test, and its range of stored depths
     float depth_bounds[2];
+    float alpha_ref;  // nvnCommandBufferSetAlphaRef: the alpha test's reference (rscale[65].y, translate.c glsl_finish)
     uint32_t attrib[16];
     int nattrib;
     uint32_t stream[16][2];
@@ -5230,7 +5231,7 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
     float rs[66][4] = {{1, 1, 0, 0}};  // ([65]: mirror mode)
     if (rscale_row0) memcpy(rs[0], rscale_row0, 16);
     for (int k = 0; k < 8; k++) rs[40 + k][0] = rs[40 + k][1] = 1;  // (storage images' scales: set below)
-    rs[65][0] = g_mirror_w;
+    rs[65][0] = g_mirror_w, rs[65][1] = st.alpha_ref;  // ([65].y: NVN's alpha test reference)
     // (the patched tonemapper: hdr.c hdr_patch_tonemap)
     rs[64][1] = vk_hdr_scene_gain(), rs[64][2] = vk_hdr_shoulder(), rs[64][3] = vk_hdr_wide();
     for (int i = 0; i < p->nbinds; i++) {
@@ -6642,6 +6643,13 @@ static void draw_(CmdRec *r, bool indexed) {
     // Ryujinx reads it), declared at location 0 index 1 then - without it Metal refused the pipeline, and the second
     // colour was undefined elsewhere
     if ((st.color_state[0] & 1) && blend_dual(st.blend[0])) fkey.rt_kind[1] = RT_KIND_DUAL;
+    // NVN's alpha test (nvnColorStateSetAlphaTest: 1 never .. 7 greater-or-equal, 8 always): done in the fragment
+    // shader, which Vulkan has no fixed function for (ShaderKey.x_mode bits 3-5; the reference: stage_set rscale[65].y)
+    if (st.color_state[2] >= 1 && st.color_state[2] <= 7) {
+        fkey.x_mode |= (uint8_t)(st.color_state[2] << 3);
+        static int said;
+        if (!said++) LOG("[nvn] alpha test first used: function %u, reference %.4f\n", st.color_state[2], st.alpha_ref);
+    }
     VkPrimitiveTopology topo0;
     uint8_t cls0;
     topology((uint32_t)r->x[0], &topo0, &cls0);
@@ -8795,6 +8803,12 @@ static void exec_list(uint64_t handle, int depth) {
             break;
         }
         case CMD_SET_POLYGON_OFFSET: memcpy(st.poly_offset, r->f, sizeof st.poly_offset); break;
+        case CMD_SET_ALPHA_REF: {
+            st.alpha_ref = r->f[0];
+            static int said;
+            if (!said++) LOG("[nvn] alpha test reference first set: %.4f\n", r->f[0]);
+            break;
+        }
         case CMD_SET_DEPTH_BOUNDS: {  // (enable, min, max)
             st.depth_bounds_on = r->x[0] != 0;
             st.depth_bounds[0] = r->f[0], st.depth_bounds[1] = r->f[1];
